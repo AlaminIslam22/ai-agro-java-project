@@ -4,6 +4,7 @@ import com.agroai.config.FirebaseConfig;
 import com.agroai.exception.DatabaseUnavailableException;
 import com.agroai.model.Notification;
 import com.agroai.util.KeyEncoder;
+import com.agroai.util.ScopedTtlCache;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
@@ -15,6 +16,8 @@ import com.google.cloud.firestore.WriteBatch;
 import com.google.firebase.cloud.FirestoreClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 
@@ -53,12 +56,24 @@ public class FirestoreNotificationRepository implements NotificationRepository {
 
     private final FirebaseConfig firebaseConfig;
     private final Map<String, Notification> memoryStore = new ConcurrentHashMap<>();
+    private ScopedTtlCache<String, Long> unreadCountCache;
 
     @Value("${agroai.notifications.indexed-queries.enabled:false}")
     private boolean indexedQueriesEnabled = false;
 
     public FirestoreNotificationRepository(FirebaseConfig firebaseConfig) {
         this.firebaseConfig = firebaseConfig;
+    }
+
+    @Autowired(required = false)
+    public void setUnreadCountCache(@Qualifier("unreadCountCache") ScopedTtlCache<String, Long> unreadCountCache) {
+        this.unreadCountCache = unreadCountCache;
+    }
+
+    private void invalidateUnreadCount(String recipientUid) {
+        if (unreadCountCache != null && recipientUid != null && !recipientUid.isBlank()) {
+            unreadCountCache.invalidate(recipientUid.trim());
+        }
     }
 
     public boolean isIndexedQueriesEnabled() {
@@ -85,12 +100,14 @@ public class FirestoreNotificationRepository implements NotificationRepository {
             try {
                 Firestore db = FirestoreClient.getFirestore();
                 db.collection(COLLECTION).document(notification.getId()).set(toMap(notification)).get();
+                invalidateUnreadCount(notification.getRecipientUid());
                 return notification;
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Failed to save notification: " + e.getMessage(), e);
             }
         }
         memoryStore.put(notification.getId(), notification);
+        invalidateUnreadCount(notification.getRecipientUid());
         return notification;
     }
 
@@ -103,7 +120,7 @@ public class FirestoreNotificationRepository implements NotificationRepository {
             try {
                 Firestore db = FirestoreClient.getFirestore();
                 DocumentReference ref = db.collection(COLLECTION).document(notification.getId());
-                return Boolean.TRUE.equals(db.runTransaction(tx -> {
+                boolean inserted = Boolean.TRUE.equals(db.runTransaction(tx -> {
                     DocumentSnapshot existing = tx.get(ref).get();
                     if (existing.exists()) {
                         return false;
@@ -111,11 +128,15 @@ public class FirestoreNotificationRepository implements NotificationRepository {
                     tx.set(ref, toMap(notification));
                     return true;
                 }).get());
+                if (inserted) invalidateUnreadCount(notification.getRecipientUid());
+                return inserted;
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Failed idempotent notification insert: " + e.getMessage(), e);
             }
         }
-        return memoryStore.putIfAbsent(notification.getId(), notification) == null;
+        boolean inserted = memoryStore.putIfAbsent(notification.getId(), notification) == null;
+        if (inserted) invalidateUnreadCount(notification.getRecipientUid());
+        return inserted;
     }
 
     @Override
@@ -208,11 +229,19 @@ public class FirestoreNotificationRepository implements NotificationRepository {
         if (recipientUid == null || recipientUid.isBlank()) {
             return 0L;
         }
+        String cleanUid = recipientUid.trim();
+        if (unreadCountCache != null) {
+            Optional<Long> cached = unreadCountCache.get(cleanUid);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
+        long count;
         if (firebaseConfig.isInitialized() && indexedQueriesEnabled) {
-            String safeUid = KeyEncoder.encodeUid(recipientUid.trim());
+            String safeUid = KeyEncoder.encodeUid(cleanUid);
             try {
                 Firestore db = FirestoreClient.getFirestore();
-                return db.collection(COLLECTION)
+                count = db.collection(COLLECTION)
                         .whereEqualTo("recipientSafeUid", safeUid)
                         .whereEqualTo("isRead", false)
                         .count()
@@ -223,10 +252,15 @@ public class FirestoreNotificationRepository implements NotificationRepository {
                 log.error("Indexed unread count query failed for safeUid {}: {}", safeUid, e.getMessage());
                 throw new DatabaseUnavailableException("Failed to count unread notifications: " + e.getMessage(), e);
             }
+        } else {
+            count = fetchAllForRecipient(cleanUid).stream()
+                    .filter(n -> !n.isRead())
+                    .count();
         }
-        return fetchAllForRecipient(recipientUid).stream()
-                .filter(n -> !n.isRead())
-                .count();
+        if (unreadCountCache != null) {
+            unreadCountCache.put(cleanUid, count);
+        }
+        return count;
     }
 
     @Override
@@ -251,12 +285,14 @@ public class FirestoreNotificationRepository implements NotificationRepository {
             try {
                 Firestore db = FirestoreClient.getFirestore();
                 db.collection(COLLECTION).document(n.getId()).update("isRead", true).get();
+                invalidateUnreadCount(recipientUid);
                 return true;
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Failed to mark notification as read: " + e.getMessage(), e);
             }
         }
         memoryStore.put(n.getId(), n);
+        invalidateUnreadCount(recipientUid);
         return true;
     }
 
@@ -268,7 +304,9 @@ public class FirestoreNotificationRepository implements NotificationRepository {
         }
 
         if (firebaseConfig.isInitialized() && indexedQueriesEnabled) {
-            return markAllAsReadIndexed(recipientUid.trim());
+            int count = markAllAsReadIndexed(recipientUid.trim());
+            invalidateUnreadCount(recipientUid);
+            return count;
         }
 
         List<Notification> unread = fetchAllForRecipient(recipientUid).stream()
@@ -291,6 +329,7 @@ public class FirestoreNotificationRepository implements NotificationRepository {
                     }
                     batch.commit().get();
                 }
+                invalidateUnreadCount(recipientUid);
                 return updated;
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Failed to mark all notifications as read: " + e.getMessage(), e);
@@ -301,6 +340,7 @@ public class FirestoreNotificationRepository implements NotificationRepository {
             n.setRead(true);
             memoryStore.put(n.getId(), n);
         }
+        invalidateUnreadCount(recipientUid);
         return unread.size();
     }
 
