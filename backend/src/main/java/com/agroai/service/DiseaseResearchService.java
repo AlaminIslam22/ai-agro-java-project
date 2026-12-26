@@ -368,8 +368,8 @@ public class DiseaseResearchService {
                     Object raw = t.get("rawValue");
                     if (!(raw instanceof Number)) continue;
                     if ("SOIL_MOISTURE".equals(mType) && !ctx.containsKey("soilMoisture")) ctx.put("soilMoisture", raw);
-                    if ("HUMIDITY".equals(mType) && !ctx.containsKey("humidity")) ctx.put("humidity", raw);
-                    if ("PH".equals(mType) && !ctx.containsKey("soilPh")) ctx.put("soilPh", raw);
+                    if ("RELATIVE_HUMIDITY".equals(mType) && !ctx.containsKey("humidity")) ctx.put("humidity", raw);
+                    if ("SOIL_PH".equals(mType) && !ctx.containsKey("soilPh")) ctx.put("soilPh", raw);
                 }
             }
         } catch (Exception e) {
