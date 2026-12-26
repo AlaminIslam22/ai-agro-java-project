@@ -19,9 +19,9 @@ describe('FieldDemoTelemetryPanel (real ESP32 FC-28 + DHT11)', () => {
     expect(html).toContain('ESP32 · DHT11');
     expect(html).toContain('No real temperature reading received yet.');
     expect(html).toContain('No real humidity reading received yet.');
+    expect(html).toContain('PRODUCTION MODE');
     expect(html).toContain('WAITING FOR FIRST READING');
-    expect(html).not.toContain('DEMO / SIMULATED');
-    expect(html).not.toContain('SIMULATED');
+    expect(html).not.toContain('DEMO_PROVIDER');
     expect(DEMO_TELEMETRY_REFRESH_INTERVAL_MS).toBe(20_000);
   });
 
