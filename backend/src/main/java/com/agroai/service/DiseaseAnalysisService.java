@@ -13,9 +13,12 @@ import com.agroai.monitoring.StorageKeyValidator;
 import com.agroai.repository.CursorPage;
 import com.agroai.repository.FieldMonitoringRepository;
 import com.agroai.repository.FieldRepository;
+import com.agroai.util.ConcurrentIo;
 import com.agroai.util.CursorPagination;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -25,6 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Service
 public class DiseaseAnalysisService {
@@ -37,6 +42,8 @@ public class DiseaseAnalysisService {
     private final FieldRepository fieldRepository;
     private final DiseaseResearchService researchService;
     private ObjectProvider<ImageStorage> storageProvider;
+    private ConcurrentIo ioConcurrency;
+    private Executor analysisTaskExecutor;
 
     public DiseaseAnalysisService(FieldMonitoringRepository repository, CropImageService images,
             MonitoringAuthorizationService authorization, AiInferenceClient aiClient) {
@@ -66,7 +73,31 @@ public class DiseaseAnalysisService {
         this.storageProvider = storageProvider;
     }
 
+    @Autowired(required = false)
+    public void setIoConcurrency(@Qualifier("ioConcurrency") ConcurrentIo ioConcurrency) {
+        this.ioConcurrency = ioConcurrency;
+    }
+
+    @Autowired(required = false)
+    public void setAnalysisTaskExecutor(@Qualifier("analysisTaskExecutor") Executor analysisTaskExecutor) {
+        this.analysisTaskExecutor = analysisTaskExecutor;
+    }
+
+    private <T> List<T> runParallelIo(List<java.util.function.Supplier<T>> tasks) {
+        if (ioConcurrency != null) {
+            return ioConcurrency.runAll(tasks);
+        }
+        try (ConcurrentIo local = new ConcurrentIo()) {
+            return local.runAll(tasks);
+        }
+    }
+
     public Map<String, Object> submit(String farmId, String fieldId, String imageId, String uid, String idempotencyKey) {
+        return submit(farmId, fieldId, imageId, uid, idempotencyKey, false);
+    }
+
+    public Map<String, Object> submit(String farmId, String fieldId, String imageId, String uid,
+                                      String idempotencyKey, boolean async) {
         Field authorizedField = authorization.requireWriteAccess(farmId, fieldId, uid);
         String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
                 ? authorizedField.getFieldId()
@@ -121,9 +152,44 @@ public class DiseaseAnalysisService {
         analysis.put("isMock", false);
         analysis.put("createdAt", now.toString());
         analysis.put("createdAtEpochMs", now.toEpochMilli());
-        repository.createWithActivity("ai_analysis_results", analysisId, analysis,
-                MonitoringActivity.create(farmId, canonicalFieldId, uid, "DISEASE_ANALYSIS_REQUESTED", "ANALYSIS", analysisId, "Disease analysis requested"));
+        try {
+            repository.createWithActivity("ai_analysis_results", analysisId, analysis,
+                    MonitoringActivity.create(farmId, canonicalFieldId, uid, "DISEASE_ANALYSIS_REQUESTED", "ANALYSIS", analysisId, "Disease analysis requested"));
+        } catch (IllegalArgumentException duplicateRace) {
+            // Concurrent idempotent retry won the race; return the persisted record after scope check.
+            var raced = repository.find("ai_analysis_results", analysisId);
+            if (raced.isPresent() && imageId.equals(raced.get().get("imageId")) && uid.equals(raced.get().get("initiatedByUid"))) {
+                return raced.get();
+            }
+            throw duplicateRace;
+        }
 
+        if (async) {
+            Map<String, Object> analysisCopy = new LinkedHashMap<>(analysis);
+            Map<String, Object> imageCopy = new LinkedHashMap<>(image);
+            Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
+            Executor targetExecutor = analysisTaskExecutor != null ? analysisTaskExecutor : java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+            CompletableFuture.runAsync(() -> {
+                Map<String, String> prev = MDC.getCopyOfContextMap();
+                if (mdcSnapshot != null) MDC.setContextMap(mdcSnapshot); else MDC.clear();
+                try {
+                    executeDiseaseInference(farmId, canonicalFieldId, imageId, uid, analysisId, analysisCopy, imageCopy);
+                } finally {
+                    if (prev != null) MDC.setContextMap(prev); else MDC.clear();
+                }
+            }, targetExecutor);
+            analysis.put("id", analysisId);
+            return new LinkedHashMap<>(analysis);
+        }
+
+        executeDiseaseInference(farmId, canonicalFieldId, imageId, uid, analysisId, analysis, image);
+        analysis.put("id", analysisId);
+        return analysis;
+    }
+
+    private void executeDiseaseInference(String farmId, String canonicalFieldId, String imageId,
+                                         String uid, String analysisId,
+                                         Map<String, Object> analysis, Map<String, Object> image) {
         analysis.put("status", "PROCESSING");
         analysis.put("updatedAt", Instant.now().toString());
         repository.updateWithActivity("ai_analysis_results", analysisId, analysis,
@@ -165,8 +231,6 @@ public class DiseaseAnalysisService {
                 // Research worker errors must never invalidate a completed disease analysis.
             }
         }
-        analysis.put("id", analysisId);
-        return analysis;
     }
 
     private static void applyValidatedResult(Map<String, Object> analysis, Map<String, Object> result) {
@@ -291,24 +355,32 @@ public class DiseaseAnalysisService {
             return new CursorPage<>(List.of(), null, false);
         }
 
-        List<Map<String, Object>> collected = new ArrayList<>();
-        for (Field f : farmFields) {
-            if (f.getStatus() == FieldStatus.ARCHIVED || f.getFieldId() == null || f.getFieldId().isBlank()) {
-                continue;
-            }
-            try {
-                authorization.requireReadAccess(farmId, f.getFieldId(), uid);
-            } catch (UnauthorizedResourceAccessException e) {
-                continue;
-            }
-            CursorPage<Map<String, Object>> fieldPage = repository.page(
-                    "ai_analysis_results", farmId, f.getFieldId(),
-                    null, CursorPagination.MAX_PAGE_SIZE, Map.of("analysisType", ANALYSIS_TYPE), null, null);
-            if (fieldPage != null && fieldPage.items() != null) {
-                fieldPage.items().stream()
+        List<Field> activeFields = farmFields.stream()
+                .filter(f -> f.getStatus() != FieldStatus.ARCHIVED && f.getFieldId() != null && !f.getFieldId().isBlank())
+                .toList();
+        List<java.util.function.Supplier<List<Map<String, Object>>>> tasks = new ArrayList<>(activeFields.size());
+        for (Field f : activeFields) {
+            String canonicalFieldId = f.getFieldId();
+            tasks.add(() -> {
+                try {
+                    authorization.requireReadAccess(farmId, canonicalFieldId, uid);
+                } catch (UnauthorizedResourceAccessException e) {
+                    return List.of();
+                }
+                CursorPage<Map<String, Object>> fieldPage = repository.page(
+                        "ai_analysis_results", farmId, canonicalFieldId,
+                        null, CursorPagination.MAX_PAGE_SIZE, Map.of("analysisType", ANALYSIS_TYPE), null, null);
+                if (fieldPage == null || fieldPage.items() == null) {
+                    return List.of();
+                }
+                return fieldPage.items().stream()
                         .filter(DiseaseAnalysisService::isDiseaseRecord)
-                        .forEach(collected::add);
-            }
+                        .toList();
+            });
+        }
+        List<Map<String, Object>> collected = new ArrayList<>();
+        for (List<Map<String, Object>> items : runParallelIo(tasks)) {
+            collected.addAll(items);
         }
 
         collected.sort((a, b) -> {
@@ -382,32 +454,42 @@ public class DiseaseAnalysisService {
         if (farmFields == null || farmFields.isEmpty()) {
             return results;
         }
-        for (Field f : farmFields) {
-            if (f.getStatus() == FieldStatus.ARCHIVED) {
-                continue;
-            }
+        List<Field> activeFields = farmFields.stream()
+                .filter(f -> f.getStatus() != FieldStatus.ARCHIVED && f.getFieldId() != null && !f.getFieldId().isBlank())
+                .toList();
+        if (activeFields.isEmpty()) {
+            return results;
+        }
+        List<java.util.function.Supplier<Map<String, Object>>> tasks = new ArrayList<>(activeFields.size());
+        for (Field f : activeFields) {
             String canonicalFieldId = f.getFieldId();
-            if (canonicalFieldId == null || canonicalFieldId.isBlank()) {
-                continue;
-            }
-            try {
-                authorization.requireReadAccess(farmId, canonicalFieldId, uid);
-            } catch (UnauthorizedResourceAccessException e) {
-                continue;
-            }
-            CursorPage<Map<String, Object>> page = repository.page("ai_analysis_results", farmId, canonicalFieldId,
-                    null, 15, Map.of("analysisType", ANALYSIS_TYPE), null, null);
-            if (page != null && page.items() != null) {
-                page.items().stream()
+            tasks.add(() -> {
+                try {
+                    authorization.requireReadAccess(farmId, canonicalFieldId, uid);
+                } catch (UnauthorizedResourceAccessException e) {
+                    return null;
+                }
+                CursorPage<Map<String, Object>> page = repository.page("ai_analysis_results", farmId, canonicalFieldId,
+                        null, 15, Map.of("analysisType", ANALYSIS_TYPE), null, null);
+                if (page == null || page.items() == null) {
+                    return null;
+                }
+                return page.items().stream()
                         .filter(DiseaseAnalysisService::isDiseaseRecord)
                         .filter(item -> farmId.equals(item.get("farmId")) && canonicalFieldId.equals(item.get("fieldId")))
                         .findFirst()
-                        .ifPresent(latest -> {
-                            results.put(canonicalFieldId, latest);
-                            if (f.getLocalFieldId() != null && !f.getLocalFieldId().isBlank() && !results.containsKey(f.getLocalFieldId())) {
-                                results.put(f.getLocalFieldId(), latest);
-                            }
-                        });
+                        .orElse(null);
+            });
+        }
+        List<Map<String, Object>> fieldResults = runParallelIo(tasks);
+        for (int i = 0; i < activeFields.size(); i++) {
+            Map<String, Object> latest = fieldResults.get(i);
+            if (latest != null) {
+                Field f = activeFields.get(i);
+                results.put(f.getFieldId(), latest);
+                if (f.getLocalFieldId() != null && !f.getLocalFieldId().isBlank() && !results.containsKey(f.getLocalFieldId())) {
+                    results.put(f.getLocalFieldId(), latest);
+                }
             }
         }
         return results;
