@@ -1021,11 +1021,13 @@ export const FieldDetailsPage: React.FC = () => {
         )}
       </section>
 
-      <FieldDemoTelemetryPanel
-        key={`demo-telemetry-${field.fieldId}`}
-        farmId={field.farmId}
-        fieldId={field.fieldId}
-      />
+      {field.source === 'AUTOMATIC_IOT' && (
+        <FieldDemoTelemetryPanel
+          key={`demo-telemetry-${field.fieldId}`}
+          farmId={field.farmId}
+          fieldId={field.fieldId}
+        />
+      )}
 
       {/* 6. FIELD TELEMETRY MATRIX (8 IN-SITU MEASUREMENTS; PERSISTED DATA ONLY) */}
       <section aria-labelledby="telemetry-matrix-heading" className="space-y-3">
