@@ -4,7 +4,7 @@ import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 
 /**
- * Firebase Web Client Configuration for project 'agroai-dev'.
+ * Firebase Web Client Configuration (target project: 'agroai-production-v2').
  * Values are populated via Vite environment variables (VITE_FIREBASE_*).
  */
 export const firebaseConfig: FirebaseOptions = {
