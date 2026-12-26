@@ -6,6 +6,7 @@ import com.agroai.model.FarmMembership;
 import com.agroai.model.FarmRole;
 import com.agroai.model.MembershipStatus;
 import com.agroai.util.KeyEncoder;
+import com.agroai.util.ScopedTtlCache;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
@@ -17,6 +18,8 @@ import com.google.firebase.cloud.FirestoreClient;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Repository;
 
@@ -28,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -43,8 +47,11 @@ public class FarmMembershipRepository {
 
     private static final Logger log = LoggerFactory.getLogger(FarmMembershipRepository.class);
 
+    private static final long FIRESTORE_TIMEOUT_SECONDS = 15L;
+
     private final FirebaseConfig firebaseConfig;
     private final Environment environment;
+    private ScopedTtlCache<String, FarmMembership> membershipCache;
 
     private final Map<String, FarmMembership> memoryMemberships = new ConcurrentHashMap<>();
     private final Map<String, ReentrantLock> membershipLocks = new ConcurrentHashMap<>();
@@ -52,6 +59,11 @@ public class FarmMembershipRepository {
     public FarmMembershipRepository(FirebaseConfig firebaseConfig, Environment environment) {
         this.firebaseConfig = firebaseConfig;
         this.environment = environment;
+    }
+
+    @Autowired(required = false)
+    public void setMembershipCache(@Qualifier("membershipCache") ScopedTtlCache<String, FarmMembership> membershipCache) {
+        this.membershipCache = membershipCache;
     }
 
     @PostConstruct
@@ -83,12 +95,24 @@ public class FarmMembershipRepository {
         checkConfiguredOrReady();
         String docId = KeyEncoder.membershipDocId(farmId, rawUserId);
 
+        if (membershipCache != null) {
+            Optional<FarmMembership> cached = membershipCache.get(docId);
+            if (cached.isPresent()) {
+                return cached;
+            }
+        }
+
         if (firebaseConfig.isInitialized()) {
             try {
                 Firestore db = FirestoreClient.getFirestore();
-                DocumentSnapshot doc = db.collection("farm_members").document(docId).get().get();
+                DocumentSnapshot doc = db.collection("farm_members").document(docId).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (doc.exists()) {
-                    return Optional.ofNullable(mapDocumentToMembership(doc));
+                    FarmMembership mapped = mapDocumentToMembership(doc);
+                    if (membershipCache != null && mapped != null) {
+                        membershipCache.put(docId, mapped);
+                    }
+                    return Optional.ofNullable(mapped);
                 }
                 return Optional.empty();
             } catch (Exception e) {
@@ -97,7 +121,11 @@ public class FarmMembershipRepository {
             }
         }
 
-        return Optional.ofNullable(memoryMemberships.get(docId));
+        Optional<FarmMembership> found = Optional.ofNullable(memoryMemberships.get(docId));
+        if (membershipCache != null) {
+            found.ifPresent(m -> membershipCache.put(docId, m));
+        }
+        return found;
     }
 
     public Optional<FarmMembership> findMembershipInTransaction(Transaction transaction, String farmId, String rawUserId) {
@@ -137,6 +165,7 @@ public class FarmMembershipRepository {
                         transaction.set(ref, mapMembershipToMap(membership));
                         return null;
                     }).get();
+                    if (membershipCache != null) membershipCache.invalidate(docId);
                     return;
                 } catch (Exception e) {
                     log.error("Live Firestore save failed for farm_members/{}: {}", docId, e.getMessage());
@@ -145,6 +174,7 @@ public class FarmMembershipRepository {
             }
 
             memoryMemberships.put(docId, membership);
+            if (membershipCache != null) membershipCache.invalidate(docId);
         } finally {
             lock.unlock();
         }
@@ -165,6 +195,7 @@ public class FarmMembershipRepository {
         } else {
             memoryMemberships.put(docId, membership);
         }
+        if (membershipCache != null) membershipCache.invalidate(docId);
     }
 
     public void revokeMembership(String farmId, String rawUserId) {
@@ -192,6 +223,7 @@ public class FarmMembershipRepository {
                         }
                         return null;
                     }).get();
+                    if (membershipCache != null) membershipCache.invalidate(docId);
                     return;
                 } catch (Exception e) {
                     log.error("Live Firestore revoke failed for farm_members/{}: {}", docId, e.getMessage());
@@ -206,6 +238,7 @@ public class FarmMembershipRepository {
                 existing.setUpdatedAt(Instant.now());
                 memoryMemberships.put(docId, existing);
             }
+            if (membershipCache != null) membershipCache.invalidate(docId);
         } finally {
             lock.unlock();
         }
@@ -291,6 +324,7 @@ public class FarmMembershipRepository {
     public void clearAllForTesting() {
         memoryMemberships.clear();
         membershipLocks.clear();
+        if (membershipCache != null) membershipCache.invalidateAll();
     }
 
     // --- Serialization Helpers ---
