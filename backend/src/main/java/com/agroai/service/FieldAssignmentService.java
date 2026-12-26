@@ -597,8 +597,9 @@ public class FieldAssignmentService {
         String cleanFarmId = KeyEncoder.validateFarmId(farmId);
         verifyActiveMember(cleanFarmId, actorUid);
 
-        Map<String, Field> fieldCache = new HashMap<>();
-        return assignmentRepository.findAssignmentsByFarm(cleanFarmId).stream()
+        List<FieldAssignment> items = assignmentRepository.findAssignmentsByFarm(cleanFarmId);
+        Map<String, Field> fieldCache = preloadFields(items);
+        return items.stream()
                 .map(a -> toDto(a, fieldCache))
                 .collect(Collectors.toList());
     }
@@ -611,8 +612,28 @@ public class FieldAssignmentService {
         int size = CursorPagination.validatePageSize(requestedSize);
         CursorPage<FieldAssignment> page = assignmentRepository.findAssignmentsByFarmPage(cleanFarmId,
                 CursorPagination.decode(cursor), size);
-        Map<String, Field> fieldCache = new HashMap<>();
+        Map<String, Field> fieldCache = preloadFields(page != null ? page.items() : List.of());
         return CursorPageResponse.map(page, size, a -> toDto(a, fieldCache), CursorPagination::encode);
+    }
+
+    private Map<String, Field> preloadFields(List<FieldAssignment> assignments) {
+        Map<String, Field> fieldCache = new HashMap<>();
+        if (assignments == null || assignments.isEmpty()) {
+            return fieldCache;
+        }
+        List<String> fieldIds = assignments.stream()
+                .filter(a -> a != null && a.getFieldId() != null && !a.getFieldId().isBlank())
+                .map(FieldAssignment::getFieldId)
+                .distinct()
+                .toList();
+        if (!fieldIds.isEmpty()) {
+            for (Field f : fieldRepository.findByIds(fieldIds)) {
+                if (f != null && f.getFieldId() != null) {
+                    fieldCache.put(f.getFieldId(), f);
+                }
+            }
+        }
+        return fieldCache;
     }
 
     private FieldAssignmentResponseDTO toDto(FieldAssignment assignment) {
