@@ -49,7 +49,11 @@ export const IoTDeviceConnectionPanel: React.FC<Props> = ({ farmId, fieldId, ini
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 20_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    }, 20_000);
     return () => window.clearInterval(timer);
   }, [refresh]);
 
