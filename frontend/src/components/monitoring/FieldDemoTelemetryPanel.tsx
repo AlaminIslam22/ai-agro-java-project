@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { monitoringService, type MonitoringRecord } from '../../services/monitoringService';
+import { apiClient } from '../../services/apiClient';
+import {
+  monitoringService,
+  type DemoTelemetrySnapshot,
+  type MonitoringRecord,
+} from '../../services/monitoringService';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 
 interface Props { farmId: string; fieldId: string }
@@ -10,6 +15,17 @@ export const DEMO_TELEMETRY_REFRESH_INTERVAL_MS = 20_000;
 export const SENSOR_OFFLINE_THRESHOLD_MS = 120_000;
 
 export type SensorConnectionState = 'WAITING' | 'ONLINE' | 'OFFLINE';
+export type AgroAiDataMode = 'PRODUCTION' | 'TESTING';
+
+const DEMO_LABELS: Record<string, string> = {
+  TEMPERATURE: 'Temperature',
+  HUMIDITY: 'Humidity',
+  NITROGEN: 'Nitrogen (N)',
+  PHOSPHORUS: 'Phosphorus (P)',
+  POTASSIUM: 'Potassium (K)',
+  PH: 'Soil pH',
+  RAINFALL: 'Rainfall',
+};
 
 function readingTimestampMs(reading: MonitoringRecord | null): number | null {
   if (!reading) return null;
@@ -64,23 +80,44 @@ export const computeSensorConnectionState = (
 };
 
 export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) => {
+  const [dataMode, setDataMode] = useState<AgroAiDataMode>('PRODUCTION');
   const [soilMoisture, setSoilMoisture] = useState<MonitoringRecord | null>(null);
   const [temperature, setTemperature] = useState<MonitoringRecord | null>(null);
   const [humidity, setHumidity] = useState<MonitoringRecord | null>(null);
+  const [demoSnapshot, setDemoSnapshot] = useState<DemoTelemetrySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
+    let controller: AbortController | null = null;
     setSoilMoisture(null);
     setTemperature(null);
     setHumidity(null);
+    setDemoSnapshot(null);
     setLoading(true);
     setError(false);
 
     const refresh = async () => {
       if (!active) return;
+      controller = new AbortController();
       try {
+        // Resolve active backend data mode (defaults safely to PRODUCTION if unavailable).
+        let activeMode: AgroAiDataMode = 'PRODUCTION';
+        try {
+          const modeRes = await apiClient.get<{ data?: { dataMode?: string } }>('/health/data-mode', {
+            signal: controller.signal,
+          });
+          if (modeRes.data?.data?.dataMode === 'TESTING') {
+            activeMode = 'TESTING';
+          }
+        } catch {
+          activeMode = 'PRODUCTION';
+        }
+        if (!active) return;
+        setDataMode(activeMode);
+
+        // Always fetch genuine ESP32 telemetry from persisted storage.
         const res = await monitoringService.telemetry(farmId, fieldId);
         if (!active) return;
         const realReadings = (res.data || []).filter(
@@ -104,9 +141,32 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
             (r) => r.measurementType === 'RELATIVE_HUMIDITY' && String(r.sensorId || '').endsWith(':DHT11'),
           ) || null,
         );
+
+        // In TESTING MODE only, fetch supplementary demo provider inputs for AI testing.
+        // Never overwrite real FC-28 / DHT11 cards above.
+        if (activeMode === 'TESTING') {
+          try {
+            const demoRes = await monitoringService.demoTelemetry(farmId, fieldId, controller.signal);
+            const demo = demoRes.data;
+            if (
+              active &&
+              demo?.source === 'SIMULATED' &&
+              demo.isDemo === true &&
+              demo.farmId === farmId &&
+              demo.fieldId === fieldId
+            ) {
+              setDemoSnapshot(demo);
+            }
+          } catch {
+            if (active) setDemoSnapshot(null);
+          }
+        } else {
+          setDemoSnapshot(null);
+        }
+
         setError(false);
       } catch {
-        if (active) setError(true);
+        if (active && !controller?.signal.aborted) setError(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -116,6 +176,7 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
     return () => {
       active = false;
       stopPolling();
+      controller?.abort();
     };
   }, [farmId, fieldId]);
 
@@ -145,6 +206,12 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
         ? { label: 'OFFLINE', className: 'border-rose-300 bg-rose-100 text-rose-900' }
         : { label: 'WAITING FOR FIRST READING', className: 'border-slate-300 bg-slate-100 text-slate-800' };
 
+  const supplementaryDemoItems = (demoSnapshot?.measurements || []).filter((m) => {
+    if (m.measurementType === 'TEMPERATURE' && tempValue !== null) return false;
+    if (m.measurementType === 'HUMIDITY' && humidityValue !== null) return false;
+    return true;
+  });
+
   return (
     <section
       aria-label="Real ESP32 sensor readings"
@@ -157,9 +224,20 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
             Real persisted telemetry from the registered ESP32 device ({deviceId || 'unregistered / awaiting data'} · Field {fieldId}).
           </p>
         </div>
-        <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-extrabold tracking-wide ${statusBadge.className}`}>
-          {statusBadge.label}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-extrabold tracking-wide ${
+              dataMode === 'TESTING'
+                ? 'border-amber-400 bg-amber-100 text-amber-900'
+                : 'border-emerald-500/50 bg-white text-emerald-900'
+            }`}
+          >
+            {dataMode === 'TESTING' ? 'TESTING MODE' : 'PRODUCTION MODE'}
+          </span>
+          <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-extrabold tracking-wide ${statusBadge.className}`}>
+            {statusBadge.label}
+          </span>
+        </div>
       </header>
 
       {error && (
@@ -213,6 +291,27 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
           </p>
         </article>
       </div>
+
+      {dataMode === 'TESTING' && supplementaryDemoItems.length > 0 && (
+        <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-amber-950">Supplementary Demo AI Inputs (TESTING MODE)</h3>
+            <span className="rounded-full bg-amber-100 border border-amber-400/60 px-2 py-0.5 text-[9px] font-extrabold text-amber-900">
+              DEMO_PROVIDER · AI ELIGIBLE
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2">
+            {supplementaryDemoItems.map((m) => (
+              <div key={m.measurementType} className="rounded-lg border border-amber-200 bg-white p-2">
+                <p className="text-[10px] font-semibold text-on-surface-variant">{DEMO_LABELS[m.measurementType] || m.measurementType}</p>
+                <p className="mt-0.5 text-sm font-bold text-on-surface">
+                  {m.value} <span className="text-[10px] font-normal">{m.unit}</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <footer className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-on-surface-variant" aria-live="polite">
         <span>
