@@ -14,6 +14,10 @@ class TabularFeatures(BaseModel):
     ph: float = Field(..., ge=0, le=14, description="Soil pH value (0-14)")
     rainfall: float = Field(..., ge=0, le=2000, description="Rainfall measurement in mm")
     soil_moisture: float = Field(..., ge=0, le=100, description="Soil volumetric moisture content percentage (%)")
+    data_mode: Literal["PRODUCTION", "TESTING"] = Field(
+        default="PRODUCTION",
+        description="Active AgroAI data mode; TESTING allows demo-sourced inputs alongside real sensors.",
+    )
 
 
 class TabularInferenceResponse(BaseModel):
@@ -30,6 +34,8 @@ class TabularInferenceResponse(BaseModel):
     processed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     label_provenance: str = "rule_derived"
     label_method: str = "agronomic_rule_v1"
+    data_mode: Literal["PRODUCTION", "TESTING"] = "PRODUCTION"
+    testing_warning: str | None = None
     disclaimer: str = (
         "Water Need and Field Status are predicted using models trained on agronomic rule-derived labels. "
         "They provide operational guidance and are not independently validated agronomic ground truth."
