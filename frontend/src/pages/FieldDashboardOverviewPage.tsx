@@ -147,12 +147,125 @@ export const FieldDashboardOverviewPage: React.FC = () => {
           description={t('monitoringPages.noFieldDesc')}
         />
       ) : (
-        <section className="space-y-4">
-          <FieldDemoTelemetryPanel
-            key={`demo-telemetry-${selectedField.fieldId}`}
-            farmId={selectedField.farmId}
-            fieldId={selectedField.fieldId}
-          />
+        <section className="space-y-5">
+          {/* Reference-based 3x2 Pastel Quick Actions Grid (docs/ui-reference/AgroAI Field Dashboard Interface-2.png) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Link
+              to={`${prefix}/fields/${encodeURIComponent(selectedField.fieldId)}/asset-supply`}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-blue-50 to-sky-100 border border-blue-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-blue-500/15 text-blue-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">inventory_2</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Asset Supply</h2>
+                  <p className="text-xs text-slate-600">Request assets</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+
+            <Link
+              to={`${prefix}/fields/${encodeURIComponent(selectedField.fieldId)}/costs`}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-emerald-50 to-green-100 border border-emerald-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">payments</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Field Costs</h2>
+                  <p className="text-xs text-slate-600">Manage costs</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+
+            <Link
+              to={`${prefix}/fields/${encodeURIComponent(selectedField.fieldId)}/evaluation-history`}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-purple-50 to-violet-100 border border-purple-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-purple-500/15 text-purple-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">monitoring</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Analytics</h2>
+                  <p className="text-xs text-slate-600">View insights</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+
+            <Link
+              to={`${prefix}/annual-audit`}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-teal-50 to-emerald-100 border border-teal-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-teal-500/15 text-teal-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">fact_check</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Annual Audit Report</h2>
+                  <p className="text-xs text-slate-600">View report</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+
+            <Link
+              to={`${prefix}/fields/${encodeURIComponent(selectedField.fieldId)}/field-diagnostics`}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-amber-50 to-orange-100 border border-amber-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">sensors</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">IoT Monitoring</h2>
+                  <p className="text-xs text-slate-600">Check sensors</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-orange-500 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+
+            <Link
+              to={backToFieldHref}
+              className="group rounded-3xl p-5 bg-gradient-to-br from-cyan-50 to-sky-100 border border-cyan-200/70 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-4 no-underline"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-cyan-500/15 text-cyan-700 flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[32px]">shield</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">AI Disease Detection</h2>
+                  <p className="text-xs text-slate-600">Scan &amp; diagnose</p>
+                </div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-cyan-600 text-white flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform">
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </span>
+            </Link>
+          </div>
+
+          {selectedField.rawField?.source === 'AUTOMATIC_IOT' && (
+            <FieldDemoTelemetryPanel
+              key={`demo-telemetry-${selectedField.fieldId}`}
+              farmId={selectedField.farmId}
+              fieldId={selectedField.fieldId}
+            />
+          )}
           <FieldHistoryDashboard
             key={`history-dash-${selectedField.fieldId}`}
             farmId={selectedField.farmId}
