@@ -151,11 +151,14 @@ public class FieldMonitoringController {
     @PostMapping("/disease-analyses")
     public ResponseEntity<ApiResponse<Map<String, Object>>> requestDiseaseAnalysis(@PathVariable String farmId,
             @PathVariable String fieldId, @RequestParam String imageId,
+            @RequestParam(defaultValue = "false") boolean async,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.status(201).body(ApiResponse.success(
-                MonitoringResponseSanitizer.sanitizeRecord(disease.submit(farmId, fieldId, imageId, user.getUid(), idempotencyKey)),
-                "Disease analysis request processed"));
+        Map<String, Object> result = MonitoringResponseSanitizer.sanitizeRecord(
+                disease.submit(farmId, fieldId, imageId, user.getUid(), idempotencyKey, async));
+        int status = async ? 202 : 201;
+        String message = async ? "Disease analysis queued" : "Disease analysis request processed";
+        return ResponseEntity.status(status).body(ApiResponse.success(result, message));
     }
 
     @GetMapping("/disease-analyses")
