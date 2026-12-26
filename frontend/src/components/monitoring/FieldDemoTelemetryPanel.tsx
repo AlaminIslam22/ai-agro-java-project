@@ -206,11 +206,9 @@ export const FieldDemoTelemetryPanel: React.FC<Props> = ({ farmId, fieldId }) =>
         ? { label: 'OFFLINE', className: 'border-rose-300 bg-rose-100 text-rose-900' }
         : { label: 'WAITING FOR FIRST READING', className: 'border-slate-300 bg-slate-100 text-slate-800' };
 
-  const supplementaryDemoItems = (demoSnapshot?.measurements || []).filter((m) => {
-    if (m.measurementType === 'TEMPERATURE' && tempValue !== null) return false;
-    if (m.measurementType === 'HUMIDITY' && humidityValue !== null) return false;
-    return true;
-  });
+  const supplementaryDemoItems = (demoSnapshot?.measurements || []).filter((m) =>
+    ['NITROGEN', 'PHOSPHORUS', 'POTASSIUM', 'PH', 'RAINFALL'].includes(m.measurementType),
+  );
 
   return (
     <section
