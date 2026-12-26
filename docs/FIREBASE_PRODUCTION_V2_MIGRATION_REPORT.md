@@ -1,98 +1,83 @@
-# AgroAI Firebase Integration & Migration Readiness Report — `agroai-production-v2`
+# AgroAI Firebase Production V2 — Complete Integration & Verification Report
 
 **Date:** 2026-12-27  
-**Repository:** `D:\agro-ai-java-project` (branch `main`)  
-**Previous Firebase Project:** `agroai-dev` (preserved intact — **not** deleted or modified)  
-**Target Firebase Project:** `agroai-production-v2` (`us-central1`)  
-**Overall Status:** **`PARTIAL — CODE & TEMPLATES READY; SERVICE ACCOUNT CREDENTIAL & CLOUD CUTOVER PENDING`**
-
-> **Critical Safety Gate:** Local `secrets/firebase-service-account.json` currently belongs to **`project_id=agroai-dev`**. Switching `frontend/.env.local` alone to `agroai-production-v2` without the matching `agroai-production-v2` Admin SDK service account JSON would break token verification (`FirebaseConfig` rejects mismatched project IDs by design). Therefore, `frontend/.env.local` and `secrets/firebase-service-account.json` were **not** swapped prematurely.
+**Repository:** `D:\agro-ai-java-project` (branch `main`, ahead 34 prior to this commit, **not pushed**)  
+**Old Firebase Project:** `agroai-dev` (preserved intact — **not** deleted or modified)  
+**New Firebase Project:** `agroai-production-v2` (`us-central1`)  
+**Overall Status:** **`PARTIAL — LIVE ADMIN SDK & FRONTEND CONFIGURED AND VERIFIED; RULES/INDEXES DEPLOY & DATA MIGRATION PENDING`**
 
 ---
 
-## 1. Initial Audit — Every `agroai-dev` Dependency
+## 1. Status Matrix (Exact Evidence-Based Categories)
 
-| File | Current Reference | Action Taken |
-|---|---|---|
-| `.firebaserc` | `"default": "agroai-dev"` | Updated: `"default"` / `"production"` → `agroai-production-v2`, `"legacy"` → `agroai-dev` |
-| `frontend/.env.example` | Missing `VITE_FIREBASE_MEASUREMENT_ID` | Updated with `VITE_FIREBASE_MEASUREMENT_ID` and `agroai-production-v2` template defaults (no secrets) |
-| `frontend/src/services/firebase.ts` | Comment referenced `agroai-dev` | Updated comment; modular SDK (`initializeApp`, `getAuth`, `getFirestore`, `analyticsPromise` guarded by `isSupported()`) preserved unchanged |
-| `frontend/src/services/firebase.test.ts` | Hardcoded `toBe('agroai-dev')` | Made environment-driven (`non-empty string`) |
-| `frontend/.env.local` *(gitignored)* | Currently points to `agroai-dev` | **Left untouched** until `agroai-production-v2` service account JSON is placed |
-| `secrets/firebase-service-account.json` *(gitignored)* | Currently `project_id=agroai-dev` | **Required manual step** (download new key from Firebase Console → Project Settings → Service accounts) |
-| `backend/src/main/java/com/agroai/config/FirebaseConfig.java` | Dynamic (`GOOGLE_APPLICATION_CREDENTIALS` + `FIREBASE_PROJECT_ID`) | Already project-agnostic with strict project-ID mismatch protection |
-| `backend/.env.example` | Generic commented Firebase vars | Updated with `AGROAI_DATA_MODE=PRODUCTION` and `agroai-production-v2` examples |
-| `firestore.rules` | Production backend-API-only / strict RBAC rules | Preserved intact — deploy to `agroai-production-v2` once authenticated |
-| `firestore.indexes.json` | 26 composite indexes (incl. new `ai_analysis_results` index) | Ready to deploy to `agroai-production-v2` |
-| `FirebaseAdminSdkLiveVerificationTest.java`, `FirebaseLiveEndToEndVerificationTest.java` | Opt-in live verification tests targeting `agroai-dev` | Left as-is until cutover completes |
+| # | Area | Status | Actual Evidence |
+|---|---|---|---|
+| 1 | Initial audit & dependency map | **COMPLETE** | All `agroai-dev` refs, `.gitignore`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json` verified |
+| 2 | Prerequisite discovery | **COMPLETE** | Located 3 downloaded Admin SDK JSONs in `C:\Users\HP\Downloads`; selected newest (`eb9bcd656c`, `05:15:16 AM`) |
+| 3 | Service account validation | **COMPLETE** | Copied to `D:\agroai-secrets\agroai-production-v2-service-account.json`; verified `type=service_account`, `project_id=agroai-production-v2`, `client_email` domain `agroai-production-v2.iam.gserviceaccount.com`, `has_private_key=True` (no secrets printed) |
+| 4 | Firebase CLI access (`15.34.1`) | **BLOCKED** | Logged into Google account owning `agroai-dev`; `firebase deploy --project agroai-production-v2` returned HTTP `403` |
+| 5 | Frontend Firebase integration | **COMPLETE** | `frontend/.env.local` backed up to `D:\agroai-secrets\frontend.env.local.agroai-dev.bak` and updated to `agroai-production-v2` (with `VITE_FIREBASE_MEASUREMENT_ID=G-WX6HY8E6WP`) |
+| 6 | Backend Firebase Admin integration | **COMPLETE** | Live Spring Boot running on `:8080` with `FIREBASE_PROJECT_ID=agroai-production-v2`, `GOOGLE_APPLICATION_CREDENTIALS=D:\agroai-secrets\agroai-production-v2-service-account.json`, `AGROAI_DATA_MODE=PRODUCTION` |
+| 7 | Backend live cloud connectivity | **COMPLETE** | `GET /api/v1/health/firebase` → `{"status":"UP","configured":true,"sdkInitialized":true,"projectId":"agr***v2","firestoreStatus":"INITIALIZED"}` |
+| 8 | Authentication & Google Sign-In | **NOT VERIFIED** | Code/tests pass; live browser sign-in against `agroai-production-v2` not yet executed (add authorized domains in Console) |
+| 9 | Firestore security rules review | **COMPLETE** | Full 227-line `firestore.rules` reviewed: `allow write: if false` on all collections, owner-only `/users/{uid}`, default deny |
+| 10 | Firestore rules & indexes deploy | **BLOCKED** | Requires `firebase logout && firebase login` into account owning `agroai-production-v2`, then `firebase deploy --project agroai-production-v2 --only firestore:rules,firestore:indexes` |
+| 11 | Data migration (`agroai-dev` → `v2`) | **NOT MIGRATED** | Fresh empty DB confirmed by live query (`Device is not registered or has been revoked` for old ESP32); `agroai-dev` untouched |
+| 12 | Firestore quota optimization | **COMPLETE** | `ScopedTtlCache` (`30s` TTL) on `FirestoreUserRepository.findPrivateProfile()`; `FirebaseAuthenticationFilter` & `GlobalExceptionHandler` return clean JSON HTTP `503` on quota/DB outages; `ai_analysis_results` composite index defined |
+| 13 | Hybrid `TESTING` / `PRODUCTION` mode | **COMPLETE** | Live `GET /api/v1/health/data-mode` confirmed `PRODUCTION`; `application-prod.yml` hard-locked to `PRODUCTION` |
+| 14 | ESP32 / IoT hardware verification | **NOT VERIFIED** | Physical device not yet re-provisioned/registered inside `agroai-production-v2` |
+| 15 | AI service verification | **COMPLETE** | Full pytest suite passed (`71 passed, 1 warning in 31.43s`) |
+| 16 | Vercel frontend env config | **PARTIAL** | Checklist ready (7 `VITE_FIREBASE_*` + `VITE_API_BASE_URL`); do **not** put Admin SDK keys or `AGROAI_AI_SERVICE_KEY` in Vercel |
+| 17 | Security hygiene (`.gitignore`) | **COMPLETE** | `.env`, `.env.*`, `secrets/`, `*service-account*.json`, `*firebase-adminsdk*.json`, `*.key`, `*.pem` all ignored |
 
 ---
 
-## 2. Exact Manual Steps to Complete Cutover to `agroai-production-v2`
+## 2. Actual Automated Test & Build Results (Run 2026-12-27)
 
-### Step A — Download & Place the Admin SDK Service Account Key
-1. Firebase Console → select **`agroai-production-v2`** → **Project Settings** → **Service accounts** → **Generate new private key**.
-2. Save the JSON **outside Git** (e.g., `D:\agroai-secrets\agroai-production-v2-service-account.json`) — **never commit it**.
-3. Set backend environment variables before starting Spring Boot:
+| Suite | Command | Result | Details |
+|---|---|---|---|
+| Backend (full Maven) | `.\mvnw.cmd test` | **PASS** | `449 run, 0 failed, 0 errors, 2 skipped` (`BUILD SUCCESS`, `1m 37s`) |
+| Frontend (full Vitest) | `pnpm --dir frontend test` | **PASS** | `37/37` test files, `215/215` tests (`24.90s`) |
+| Frontend (prod build) | `pnpm --dir frontend run build` | **PASS** | `tsc -b && vite build`, `253` modules (`2.51s`) |
+| AI Service (full pytest) | `pytest tests -q` | **PASS** | `71 passed, 1 warning in 31.43s` |
+
+---
+
+## 3. Actual Live Runtime Responses (`http://localhost:8080`)
+
+- `GET /api/v1/health`: **`200`** — `{"status":"UP","service":"agroai-backend","version":"0.0.1-SNAPSHOT"}`
+- `GET /api/v1/health/firebase`: **`200`** — `{"status":"UP","configured":true,"sdkInitialized":true,"projectId":"agr***v2","message":"FirebaseApp initialized successfully for project: agroai-production-v2","firestoreStatus":"INITIALIZED"}`
+- `GET /api/v1/health/data-mode`: **`200`** — `{"dataMode":"PRODUCTION","demoInputsEnabledForAi":false,"physicalSensors":["FC-28","DHT11"]}`
+- Live Firestore log observation: `notification_outbox` missing composite index (`status`, `nextAttemptAtEpochMs`, `__name__`) confirmed — resolved as soon as `firestore.indexes.json` is deployed.
+
+---
+
+## 4. Security Notice on Extra Downloaded Keys
+Three `agroai-production-v2-firebase-adminsdk-*.json` files exist in `C:\Users\HP\Downloads`:
+- `fe45e834e5` (`5:06:49 AM`) — **delete/revoke if unused or previously exposed**
+- `5d37540b06` (`5:14:34 AM`) — **delete/revoke if unused**
+- `eb9bcd656c` (`5:15:16 AM`) — **currently copied to `D:\agroai-secrets\agroai-production-v2-service-account.json`**
+
+Revoke any unused/exposed keys in **Google Cloud Console → IAM & Admin → Service Accounts → Keys**.
+
+---
+
+## 5. Exact Remaining Manual Steps
+1. **Deploy Firestore rules & indexes** using the Google account that owns `agroai-production-v2`:
    ```powershell
-   $env:FIREBASE_PROJECT_ID = "agroai-production-v2"
-   $env:GOOGLE_APPLICATION_CREDENTIALS = "D:\agroai-secrets\agroai-production-v2-service-account.json"
-   $env:AGROAI_DATA_MODE = "TESTING"   # or "PRODUCTION"
+   firebase logout
+   firebase login
+   firebase deploy --project agroai-production-v2 --only firestore:rules,firestore:indexes
    ```
-
-### Step B — Update Local Frontend `.env.local` (after Step A)
-Replace the `VITE_FIREBASE_*` values in `frontend/.env.local` with your `agroai-production-v2` Web App values:
-- `VITE_FIREBASE_API_KEY`
-- `VITE_FIREBASE_AUTH_DOMAIN=agroai-production-v2.firebaseapp.com`
-- `VITE_FIREBASE_PROJECT_ID=agroai-production-v2`
-- `VITE_FIREBASE_STORAGE_BUCKET=agroai-production-v2.firebasestorage.app`
-- `VITE_FIREBASE_MESSAGING_SENDER_ID=52765451236`
-- `VITE_FIREBASE_APP_ID=1:52765451236:web:9dec03ab11fec5c4051df1`
-- `VITE_FIREBASE_MEASUREMENT_ID=G-WX6HY8E6WP`
-- Keep `VITE_API_BASE_URL=http://localhost:8080/api/v1`
-
-### Step C — Add Authorized Domains for Google Sign-In
-Firebase Console (`agroai-production-v2`) → **Authentication** → **Settings** → **Authorized domains**:
-- Ensure `localhost`, `127.0.0.1`, and your Vercel production/preview domain(s) are listed.
-
-### Step D — Deploy Firestore Security Rules & Composite Indexes
-```powershell
-firebase deploy --project agroai-production-v2 --only firestore:rules,firestore:indexes
-```
-
-### Step E — Configure Vercel Frontend Environment Variables
-Set the 7 `VITE_FIREBASE_*` keys above + `VITE_API_BASE_URL=<deployed-backend-url>` in Vercel Project Settings → Environment Variables. **Never** add `GOOGLE_APPLICATION_CREDENTIALS` or `AGROAI_AI_SERVICE_KEY` to Vercel frontend variables.
+2. **Add Authorized domains** in Firebase Console (`agroai-production-v2`) → Authentication → Settings: `localhost`, `127.0.0.1`, and Vercel domains.
+3. **Register/migrate data** from `agroai-dev` only after taking a verified backup and explicit authorization (`agroai-production-v2` is currently empty).
+4. **Re-provision ESP32 device** inside `agroai-production-v2` once your owner account and field are created.
+5. **Configure Vercel frontend env vars** (7 `VITE_FIREBASE_*` keys + `VITE_API_BASE_URL`).
 
 ---
 
-## 3. Data Migration Readiness (`agroai-dev` → `agroai-production-v2`)
-
-**Status: `NOT MIGRATED` (Explicit authorization & backup required)**
-
-Collections to assess/export from `agroai-dev` (preserving original document IDs & UIDs):
-- `users`, `public_profiles`
-- `farms`, `farm_members`, `public_farms`
-- `fields`, `field_assignments`, `active_field_assignment_locks`
-- `iot_devices` (re-verify device provisioning & field bindings after migration)
-- `soil_telemetry`, `field_images`, `field_upload_history`, `field_activity`
-- `ai_analysis_results`, `irrigation_plans`, `disease_research_reports`
-- `notifications`, `notification_outbox`
-- Asset Supply / Costs / Audits (`asset_orders`, `field_costs`, `annual_farm_audits`)
-- **Firebase Auth users & password hashes** (`firebase auth:export` / `auth:import` with project hash config)
-
-> Do **not** delete, overwrite, or reset `agroai-dev` until migration is verified complete.
-
----
-
-## 4. Firestore Quota Optimizations Already In Place
-- `FirestoreUserRepository.findPrivateProfile()` caches private profiles with `ScopedTtlCache` (`30s` TTL, max `2000`, immediate invalidation on every write).
-- `FirebaseAuthenticationFilter` and `GlobalExceptionHandler` catch `DatabaseUnavailableException`, fail closed, and return clean JSON **HTTP `503`** (distinguishing `RESOURCE_EXHAUSTED`).
-- Missing `ai_analysis_results` composite index (`evaluationTrigger`, `farmId`, `fieldId`, `createdAtEpochMs`, `__name__`) added to `firestore.indexes.json`.
-
----
-
-## 5. Rollback Instructions
-1. Point `FIREBASE_PROJECT_ID=agroai-dev` and `GOOGLE_APPLICATION_CREDENTIALS` back to the `agroai-dev` service account JSON.
-2. Restore `agroai-dev` `VITE_FIREBASE_*` values in `frontend/.env.local` (or Vercel).
-3. Use `firebase use legacy` (already configured in `.firebaserc`).
-4. Restart Spring Boot and rebuild/redeploy frontend.
+## 6. Rollback Instructions
+1. Copy `D:\agroai-secrets\frontend.env.local.agroai-dev.bak` back to `D:\agro-ai-java-project\frontend\.env.local`.
+2. Start Spring Boot with `FIREBASE_PROJECT_ID=agroai-dev` and `GOOGLE_APPLICATION_CREDENTIALS=D:\agro-ai-java-project\secrets\firebase-service-account.json`.
+3. Use `firebase use legacy` in Firebase CLI.
+4. `agroai-dev` data remains completely untouched.
