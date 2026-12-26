@@ -8,6 +8,7 @@ import com.agroai.model.Farm;
 import com.agroai.model.FarmStatus;
 import com.agroai.model.FarmVisibility;
 import com.agroai.model.PublicFarmProjection;
+import com.agroai.util.ScopedTtlCache;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
@@ -20,6 +21,8 @@ import com.google.firebase.cloud.FirestoreClient;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Repository;
 
@@ -27,11 +30,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -47,8 +53,12 @@ public class FirestoreFarmRepository implements FarmRepository {
 
     private static final Logger log = LoggerFactory.getLogger(FirestoreFarmRepository.class);
 
+    private static final int BATCH_GET_CHUNK_SIZE = 100;
+    private static final long FIRESTORE_TIMEOUT_SECONDS = 15L;
+
     private final FirebaseConfig firebaseConfig;
     private final Environment environment;
+    private ScopedTtlCache<String, Farm> farmCache;
 
     // Concurrency-safe in-memory stores for unconfigured/mock test modes
     private final Map<String, Farm> memoryFarms = new ConcurrentHashMap<>();
@@ -58,6 +68,11 @@ public class FirestoreFarmRepository implements FarmRepository {
     public FirestoreFarmRepository(FirebaseConfig firebaseConfig, Environment environment) {
         this.firebaseConfig = firebaseConfig;
         this.environment = environment;
+    }
+
+    @Autowired(required = false)
+    public void setFarmCache(@Qualifier("farmCache") ScopedTtlCache<String, Farm> farmCache) {
+        this.farmCache = farmCache;
     }
 
     @PostConstruct
@@ -88,22 +103,39 @@ public class FirestoreFarmRepository implements FarmRepository {
             return Optional.empty();
         }
         checkConfiguredOrReady();
+        String cleanId = farmId.trim();
+
+        if (farmCache != null) {
+            Optional<Farm> cached = farmCache.get(cleanId);
+            if (cached.isPresent()) {
+                return cached;
+            }
+        }
 
         if (firebaseConfig.isInitialized()) {
             try {
                 Firestore db = FirestoreClient.getFirestore();
-                DocumentSnapshot doc = db.collection("farms").document(farmId.trim()).get().get();
+                DocumentSnapshot doc = db.collection("farms").document(cleanId).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (doc.exists()) {
-                    return Optional.ofNullable(mapDocumentToFarm(doc));
+                    Farm mapped = mapDocumentToFarm(doc);
+                    if (farmCache != null && mapped != null) {
+                        farmCache.put(cleanId, mapped);
+                    }
+                    return Optional.ofNullable(mapped);
                 }
                 return Optional.empty();
             } catch (Exception e) {
-                log.error("Live Firestore read failed for farms/{}: {}", farmId, e.getMessage());
+                log.error("Live Firestore read failed for farms/{}: {}", cleanId, e.getMessage());
                 throw new DatabaseUnavailableException("Failed to read farm from Firestore: " + e.getMessage(), e);
             }
         }
 
-        return Optional.ofNullable(memoryFarms.get(farmId.trim()));
+        Optional<Farm> found = Optional.ofNullable(memoryFarms.get(cleanId));
+        if (farmCache != null) {
+            found.ifPresent(f -> farmCache.put(cleanId, f));
+        }
+        return found;
     }
 
     @Override
@@ -124,6 +156,7 @@ public class FirestoreFarmRepository implements FarmRepository {
                         transaction.set(ref, mapFarmToMap(farm));
                         return null;
                     }).get();
+                    if (farmCache != null) farmCache.invalidate(farmId);
                     return farm;
                 } catch (Exception e) {
                     log.error("Live Firestore save failed for farms/{}: {}", farmId, e.getMessage());
@@ -132,6 +165,7 @@ public class FirestoreFarmRepository implements FarmRepository {
             }
 
             memoryFarms.put(farmId, farm);
+            if (farmCache != null) farmCache.invalidate(farmId);
             return farm;
         } finally {
             lock.unlock();
@@ -194,6 +228,7 @@ public class FirestoreFarmRepository implements FarmRepository {
             farm.setVersion(newVersion);
             farm.setUpdatedAt(Instant.now());
             memoryFarms.put(farmId, farm);
+            if (farmCache != null) farmCache.invalidate(farmId);
             return farm;
         } finally {
             lock.unlock();
@@ -205,13 +240,15 @@ public class FirestoreFarmRepository implements FarmRepository {
         if (transaction == null || farm == null) {
             throw new IllegalArgumentException("Transaction and farm cannot be null");
         }
+        String farmId = farm.getFarmId().trim();
         if (firebaseConfig.isInitialized()) {
             Firestore db = FirestoreClient.getFirestore();
-            DocumentReference ref = db.collection("farms").document(farm.getFarmId().trim());
+            DocumentReference ref = db.collection("farms").document(farmId);
             transaction.set(ref, mapFarmToMap(farm));
         } else {
-            memoryFarms.put(farm.getFarmId().trim(), farm);
+            memoryFarms.put(farmId, farm);
         }
+        if (farmCache != null) farmCache.invalidate(farmId);
     }
 
     @Override
@@ -276,11 +313,73 @@ public class FirestoreFarmRepository implements FarmRepository {
         }
         checkConfiguredOrReady();
 
-        List<Farm> result = new ArrayList<>();
+        Set<String> uniqueIds = new LinkedHashSet<>();
         for (String id : farmIds) {
-            findById(id).ifPresent(result::add);
+            if (id != null && !id.trim().isEmpty()) {
+                uniqueIds.add(id.trim());
+            }
         }
-        return result;
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, Farm> resolved = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        for (String id : uniqueIds) {
+            if (farmCache != null) {
+                Optional<Farm> cached = farmCache.get(id);
+                if (cached.isPresent()) {
+                    resolved.put(id, cached.get());
+                    continue;
+                }
+            }
+            missing.add(id);
+        }
+
+        if (!missing.isEmpty()) {
+            if (firebaseConfig.isInitialized()) {
+                try {
+                    Firestore db = FirestoreClient.getFirestore();
+                    for (int i = 0; i < missing.size(); i += BATCH_GET_CHUNK_SIZE) {
+                        List<String> chunk = missing.subList(i, Math.min(i + BATCH_GET_CHUNK_SIZE, missing.size()));
+                        DocumentReference[] refs = chunk.stream()
+                                .map(id -> db.collection("farms").document(id))
+                                .toArray(DocumentReference[]::new);
+                        List<DocumentSnapshot> snapshots = db.getAll(refs)
+                                .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                        for (DocumentSnapshot snap : snapshots) {
+                            if (snap != null && snap.exists()) {
+                                Farm farm = mapDocumentToFarm(snap);
+                                if (farm != null) {
+                                    resolved.put(snap.getId(), farm);
+                                    if (farmCache != null) farmCache.put(snap.getId(), farm);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("Live Firestore batch read failed for {} farms: {}", missing.size(), e.getMessage());
+                    throw new DatabaseUnavailableException("Failed to batch read farms from Firestore: " + e.getMessage(), e);
+                }
+            } else {
+                for (String id : missing) {
+                    Farm farm = memoryFarms.get(id);
+                    if (farm != null) {
+                        resolved.put(id, farm);
+                        if (farmCache != null) farmCache.put(id, farm);
+                    }
+                }
+            }
+        }
+
+        List<Farm> ordered = new ArrayList<>(resolved.size());
+        for (String id : uniqueIds) {
+            Farm farm = resolved.get(id);
+            if (farm != null) {
+                ordered.add(farm);
+            }
+        }
+        return ordered;
     }
 
     @Override
@@ -403,6 +502,7 @@ public class FirestoreFarmRepository implements FarmRepository {
         memoryFarms.clear();
         memoryProjections.clear();
         farmLocks.clear();
+        if (farmCache != null) farmCache.invalidateAll();
     }
 
     // --- Serialization Helpers ---
