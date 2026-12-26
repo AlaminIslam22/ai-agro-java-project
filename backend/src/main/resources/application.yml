@@ -30,6 +30,7 @@ spring:
       max-request-size: 10MB
 
 agroai:
+  data-mode: "${AGROAI_DATA_MODE:PRODUCTION}"
   security:
     allow-mock-tokens: "${AGROAI_ALLOW_MOCK_TOKENS:false}"
   cors:
