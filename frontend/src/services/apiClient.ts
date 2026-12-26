@@ -2,7 +2,9 @@ import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig 
 import { getCurrentIdToken } from './firebase';
 import type { ApiResponse, BackendHealthData, FirebaseHealthData, UserProfile } from '../types/api';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? 'http://localhost:8080/api/v1' : '');
 
 declare module 'axios' {
   export interface InternalAxiosRequestConfig {
