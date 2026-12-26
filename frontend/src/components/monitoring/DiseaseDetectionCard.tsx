@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { MonitoringRecord } from '../../services/monitoringService';
 import { StatusBadge } from '../ui/StatusBadge';
-import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.jpg';
+import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.webp';
 import {
   DISEASE_UI_LANG_KEY,
   DISEASE_UI_STRINGS,
