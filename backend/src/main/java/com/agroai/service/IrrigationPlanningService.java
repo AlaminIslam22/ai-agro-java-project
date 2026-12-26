@@ -70,8 +70,7 @@ public class IrrigationPlanningService {
         plan.put("estimatedWaterLiters", null);
         Map<String, Object> inputSnapshot = new LinkedHashMap<>();
         inputSnapshot.put("soilMoisturePercent", moisture == null ? "MISSING" : moisture);
-        var readField = authorization.requireReadAccess(farmId, canonicalFieldId, uid);
-        inputSnapshot.put("fieldAreaHectares", readField != null ? readField.getAreaHectares() : null);
+        inputSnapshot.put("fieldAreaHectares", authorizedField != null ? authorizedField.getAreaHectares() : null);
         plan.put("inputSnapshot", inputSnapshot);
         plan.put("inputTelemetryIds", latest == null ? List.of() : List.of(latest.get("telemetryId")));
         plan.put("thresholdPercent", threshold);
