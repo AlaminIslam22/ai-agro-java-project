@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <DHT.h>
 #include <time.h>
 #include <cstring>
 
@@ -46,10 +47,14 @@ static const char AGROAI_ROOT_CA[] PROGMEM = "";
 
 namespace {
 constexpr uint8_t FC28_ADC_PIN = 34; // ADC1 input; usable while Wi-Fi is active.
+constexpr uint8_t DHT11_DATA_PIN = 4; // Physical DHT11 data pin (GPIO 4).
+constexpr uint8_t DHT_TYPE = DHT11;
 constexpr uint32_t SAMPLE_INTERVAL_MS = AGROAI_SAMPLE_INTERVAL_MS;
 constexpr uint32_t WIFI_RETRY_MS = 10000;
 constexpr uint8_t ADC_SAMPLE_COUNT = 32;
 constexpr uint16_t HTTP_TIMEOUT_MS = 8000;
+
+DHT dht(DHT11_DATA_PIN, DHT_TYPE);
 
 uint32_t nextSampleAt = 0;
 uint32_t lastWifiAttemptAt = 0;
@@ -193,12 +198,17 @@ bool transmitSample(const String& payload, const String& sampleId) {
     const String auth = String("Device ") + AGROAI_DEVICE_ID + "." + AGROAI_DEVICE_SECRET;
     http.addHeader("Authorization", auth);
     const int code = http.POST(payload);
+    const String responseBody = code > 0 ? http.getString() : String("<no response>");
     http.end();
+    Serial.println("[BACKEND]");
+    Serial.printf("Request URL: %s\n", url.c_str());
+    Serial.printf("HTTP status: %d\n", code);
+    Serial.printf("Response body: %s\n", responseBody.c_str());
     if (code >= 200 && code < 300) {
-      Serial.printf("Sample %s accepted (%d).\n", sampleId.c_str(), code);
+      Serial.printf("Upload success (sample %s)\n", sampleId.c_str());
       return true;
     }
-    Serial.printf("Sample %s transmit attempt %u returned %d.\n", sampleId.c_str(), attempt, code);
+    Serial.printf("Upload failure (sample %s, attempt %u)\n", sampleId.c_str(), attempt);
     if (code >= 400 && code < 500) return false; // Invalid/revoked provisioning needs owner action.
     if (attempt < 3) delay(400U * attempt);       // Keep the same sampleId across safe retries.
   }
@@ -219,9 +229,31 @@ void sampleAndSend() {
   const uint16_t adc = readSoilAdcAverage();
   const float moisture = moisturePercentFromAdc(adc);
   if (!isfinite(moisture) || adc > 4095) {
-    Serial.println("FC-28 ADC/calibration invalid; sample skipped.");
+    Serial.println("[FC-28] ADC/calibration invalid; sample skipped.");
     return;
   }
+
+  const float rawTemp = dht.readTemperature();
+  const float rawHumidity = dht.readHumidity();
+  const bool tempValid = isfinite(rawTemp) && !isnan(rawTemp) && rawTemp >= -20.0f && rawTemp <= 60.0f;
+  const bool humidityValid = isfinite(rawHumidity) && !isnan(rawHumidity) && rawHumidity >= 0.0f && rawHumidity <= 100.0f;
+
+  Serial.println("[FC-28]");
+  Serial.printf("Raw ADC: %u\n", adc);
+  Serial.printf("Soil moisture percentage: %.1f%%\n", moisture);
+
+  Serial.println("[DHT11]");
+  if (tempValid) {
+    Serial.printf("Temperature C: %.1f\n", rawTemp);
+  } else {
+    Serial.println("Temperature C: READ FAILED (omitted; never replaced with fake value)");
+  }
+  if (humidityValid) {
+    Serial.printf("Relative humidity %%: %.1f\n", rawHumidity);
+  } else {
+    Serial.println("Relative humidity %: READ FAILED (omitted; never replaced with fake value)");
+  }
+
   const String timestamp = observedAtUtc();
   if (timestamp.isEmpty() && !synchronizeClock()) return;
   const String observedAt = observedAtUtc();
@@ -231,10 +263,15 @@ void sampleAndSend() {
   document["sampleId"] = sampleId;
   document["observedAt"] = observedAt;
   document["soilMoisturePercent"] = moisture;
+  if (tempValid) {
+    document["temperatureCelsius"] = rawTemp;
+  }
+  if (humidityValid) {
+    document["humidityPercent"] = rawHumidity;
+  }
 
   String payload;
   serializeJson(document, payload);
-  Serial.printf("Sample %s: FC-28 ADC=%u, soil moisture=%.1f%%\n", sampleId.c_str(), adc, moisture);
   const bool sent = transmitSample(payload, sampleId);
   if (!sent) Serial.println("Sample was not accepted; it will not be assigned a fabricated value.");
 }
@@ -243,6 +280,7 @@ void sampleAndSend() {
 void setup() {
   Serial.begin(115200);
   delay(100);
+  dht.begin();
   analogReadResolution(12);
   analogSetPinAttenuation(FC28_ADC_PIN, ADC_11db);
   WiFi.mode(WIFI_STA);
