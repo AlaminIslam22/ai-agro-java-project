@@ -118,10 +118,11 @@ class IoTControllerTest {
         verify(devices, times(2)).authenticate("Device dev-1.secret");
         verify(telemetry, times(2)).submitFromIoTDevice("farm-1", "farm-1--plot-1", "dev-1", request);
         var payload = mapper.readTree(mapper.writeValueAsString(request));
-        assertEquals(3, payload.size());
         assertTrue(payload.has("soilMoisturePercent"));
-        assertFalse(payload.has("temperatureCelsius"));
-        assertFalse(payload.has("relativeHumidityPercent"));
+        assertTrue(payload.has("temperatureCelsius"));
+        assertTrue(payload.has("humidityPercent"));
+        assertTrue(payload.get("temperatureCelsius").isNull());
+        assertTrue(payload.get("humidityPercent").isNull());
     }
 
     @Test
