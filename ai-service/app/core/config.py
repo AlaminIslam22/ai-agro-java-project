@@ -34,6 +34,7 @@ class Settings:
     RESEARCH_MAX_WORKERS: int = int(os.getenv("AGROAI_RESEARCH_MAX_WORKERS", "4"))
     RESEARCH_CACHE_TTL_SEC: int = int(os.getenv("AGROAI_RESEARCH_CACHE_TTL_SEC", "300"))
     TFLITE_NUM_THREADS: int = max(1, int(os.getenv("AGROAI_TFLITE_NUM_THREADS", "4")))
+    DISEASE_MIN_CONFIDENCE: float = float(os.getenv("AGROAI_DISEASE_MIN_CONFIDENCE", "0.45"))
 
 
 settings = Settings()
