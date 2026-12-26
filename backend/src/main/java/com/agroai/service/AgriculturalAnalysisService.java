@@ -1,5 +1,6 @@
 package com.agroai.service;
 
+import com.agroai.config.DataMode;
 import com.agroai.exception.FieldNotFoundException;
 import com.agroai.exception.UnauthorizedResourceAccessException;
 import com.agroai.model.Field;
@@ -38,6 +39,8 @@ public class AgriculturalAnalysisService {
     private final Executor executor;
     private final FieldRepository fieldRepository;
     private ConcurrentIo ioConcurrency;
+    private DemoTelemetryService demoTelemetryService;
+    private DataMode dataMode = DataMode.PRODUCTION;
     private final Set<String> automaticEvaluationsInFlight = ConcurrentHashMap.newKeySet();
     private static final long MAX_EVIDENCE_AGE_SECONDS = 24 * 60 * 60;
     private static final long AUTOMATIC_EVALUATION_COOLDOWN_SECONDS = 5 * 60;
@@ -73,6 +76,24 @@ public class AgriculturalAnalysisService {
     @Autowired(required = false)
     public void setIoConcurrency(@org.springframework.beans.factory.annotation.Qualifier("ioConcurrency") ConcurrentIo ioConcurrency) {
         this.ioConcurrency = ioConcurrency;
+    }
+
+    @Autowired(required = false)
+    public void setDemoTelemetryService(DemoTelemetryService demoTelemetryService) {
+        this.demoTelemetryService = demoTelemetryService;
+    }
+
+    @Autowired(required = false)
+    public void setDataMode(@org.springframework.beans.factory.annotation.Value("${agroai.data-mode:PRODUCTION}") String rawMode) {
+        this.dataMode = DataMode.fromProperty(rawMode);
+    }
+
+    public void setDataMode(DataMode dataMode) {
+        this.dataMode = dataMode != null ? dataMode : DataMode.PRODUCTION;
+    }
+
+    public DataMode getDataMode() {
+        return dataMode;
     }
 
     private <T> List<T> runParallelIo(List<java.util.function.Supplier<T>> tasks) {
@@ -339,51 +360,115 @@ public class AgriculturalAnalysisService {
                     .map(item -> "Out-of-range " + item.get("measurementType") + " reading: " + item.get("telemetryId"))
                     .toList();
 
-            Set<String> availableFeatures = evidence.stream().map(item -> String.valueOf(item.get("measurementType")))
-                    .filter(REQUIRED_FEATURES::contains).collect(java.util.stream.Collectors.toSet());
-            List<String> missingFeatures = REQUIRED_FEATURES.stream().filter(type -> !availableFeatures.contains(type)).sorted().toList();
-            record.put("status", missingFeatures.isEmpty() ? "COMPLETED" : "INSUFFICIENT_DATA");
-            record.put("missingMeasurements", missingFeatures);
-            record.put("telemetryRecordCount", evidence.size());
-            record.put("telemetryReferences", evidence.stream().map(item -> item.get("telemetryId")).toList());
-            record.put("measurements", evidence.stream().map(item -> Map.of(
-                    "measurementType", item.get("measurementType"),
-                    "value", item.get("rawValue"),
-                    "unit", item.get("unit"),
-                    "observedAt", item.get("observedAt"),
-                    "validationStatus", item.get("validationStatus")
-            )).toList());
-            record.put("riskIndicators", risks);
+            Set<String> availableFeatures = new java.util.LinkedHashSet<>(evidence.stream()
+                    .map(item -> String.valueOf(item.get("measurementType")))
+                    .filter(REQUIRED_FEATURES::contains).collect(java.util.stream.Collectors.toSet()));
 
-            // Tabular AI analysis (Water Need and Field Status)
+            // Track real measurements first — never overwrite physical FC-28 / DHT11 / MANUAL readings.
             Double nVal = null, pVal = null, kVal = null, tempVal = null, humVal = null, phVal = null, rainVal = null, moistureVal = null;
+            Map<String, String> inputSources = new LinkedHashMap<>();
+            List<Map<String, Object>> normalizedMeasurements = new ArrayList<>();
             for (Map<String, Object> item : evidence) {
                 String type = String.valueOf(item.get("measurementType"));
                 Object raw = item.get("rawValue");
                 if (raw instanceof Number num) {
                     double val = num.doubleValue();
+                    String resolvedSrc = resolveInputSourceLabel(item);
+                    boolean assigned = false;
                     switch (type) {
-                        case "NITROGEN" -> { if (nVal == null) nVal = val; }
-                        case "PHOSPHORUS" -> { if (pVal == null) pVal = val; }
-                        case "POTASSIUM" -> { if (kVal == null) kVal = val; }
-                        case "AIR_TEMPERATURE", "SOIL_TEMPERATURE" -> { if (tempVal == null) tempVal = val; }
-                        case "RELATIVE_HUMIDITY" -> { if (humVal == null) humVal = val; }
-                        case "SOIL_PH" -> { if (phVal == null) phVal = val; }
-                        case "RAINFALL" -> { if (rainVal == null) rainVal = val; }
-                        case "SOIL_MOISTURE" -> { if (moistureVal == null) moistureVal = val; }
+                        case "NITROGEN" -> { if (nVal == null) { nVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "PHOSPHORUS" -> { if (pVal == null) { pVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "POTASSIUM" -> { if (kVal == null) { kVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "AIR_TEMPERATURE", "SOIL_TEMPERATURE" -> { if (tempVal == null) { tempVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "RELATIVE_HUMIDITY" -> { if (humVal == null) { humVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "SOIL_PH" -> { if (phVal == null) { phVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "RAINFALL" -> { if (rainVal == null) { rainVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
+                        case "SOIL_MOISTURE" -> { if (moistureVal == null) { moistureVal = val; inputSources.put(type, resolvedSrc); assigned = true; } }
                     }
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("measurementType", type);
+                    entry.put("value", raw);
+                    entry.put("unit", item.get("unit"));
+                    entry.put("observedAt", item.get("observedAt"));
+                    entry.put("validationStatus", item.get("validationStatus"));
+                    entry.put("source", resolvedSrc);
+                    entry.put("isDemo", false);
+                    normalizedMeasurements.add(entry);
+                    if (assigned) availableFeatures.add(type);
                 }
             }
+
+            // In TESTING MODE only, fill missing AI input features from existing DemoTelemetryService.
+            // Demo inputs are NEVER written to Firestore soil_telemetry and NEVER replace real sensor values.
+            boolean usedDemoInputs = false;
+            if (dataMode.isTesting() && demoTelemetryService != null && !availableFeatures.containsAll(REQUIRED_FEATURES)) {
+                try {
+                    Map<String, Object> demoSnapshot = demoTelemetryService.snapshot(farmId, resolvedFieldId, uid);
+                    if (demoSnapshot != null && demoSnapshot.get("measurements") instanceof List<?> demoList) {
+                        String generatedAt = demoSnapshot.get("generatedAtEpochMs") instanceof Number ms
+                                ? Instant.ofEpochMilli(ms.longValue()).toString() : Instant.now().toString();
+                        for (Object obj : demoList) {
+                            if (!(obj instanceof Map<?, ?> dm)) continue;
+                            String demoType = mapDemoMeasurementType(String.valueOf(dm.get("measurementType")));
+                            if (demoType == null || availableFeatures.contains(demoType)) continue;
+                            if (!(dm.get("value") instanceof Number num) || !Double.isFinite(num.doubleValue())) continue;
+                            double val = num.doubleValue();
+                            switch (demoType) {
+                                case "NITROGEN" -> nVal = val;
+                                case "PHOSPHORUS" -> pVal = val;
+                                case "POTASSIUM" -> kVal = val;
+                                case "AIR_TEMPERATURE" -> tempVal = val;
+                                case "RELATIVE_HUMIDITY" -> humVal = val;
+                                case "SOIL_PH" -> phVal = val;
+                                case "RAINFALL" -> rainVal = val;
+                                default -> { continue; }
+                            }
+                            availableFeatures.add(demoType);
+                            inputSources.put(demoType, "DEMO_PROVIDER");
+                            usedDemoInputs = true;
+                            Map<String, Object> demoEntry = new LinkedHashMap<>();
+                            demoEntry.put("measurementType", demoType);
+                            demoEntry.put("value", val);
+                            demoEntry.put("unit", dm.get("unit"));
+                            demoEntry.put("observedAt", generatedAt);
+                            demoEntry.put("validationStatus", "VALID");
+                            demoEntry.put("source", "DEMO_PROVIDER");
+                            demoEntry.put("isDemo", true);
+                            demoEntry.put("aiEligible", true);
+                            normalizedMeasurements.add(demoEntry);
+                        }
+                    }
+                } catch (Exception demoErr) {
+                    log.warn("Could not load demo inputs in TESTING mode for field {}: {}", resolvedFieldId, demoErr.getMessage());
+                }
+            }
+
+            List<String> missingFeatures = REQUIRED_FEATURES.stream().filter(type -> !availableFeatures.contains(type)).sorted().toList();
+            record.put("dataMode", dataMode.name());
+            record.put("hasDemoInputs", usedDemoInputs);
+            record.put("inputSources", inputSources);
+            record.put("status", missingFeatures.isEmpty() ? "COMPLETED" : "INSUFFICIENT_DATA");
+            record.put("missingMeasurements", missingFeatures);
+            record.put("telemetryRecordCount", evidence.size());
+            record.put("telemetryReferences", evidence.stream().map(item -> item.get("telemetryId")).toList());
+            record.put("measurements", normalizedMeasurements);
+            record.put("riskIndicators", risks);
 
             if (nVal != null && pVal != null && kVal != null && tempVal != null &&
                 humVal != null && phVal != null && rainVal != null && moistureVal != null && aiClient != null) {
                 try {
-                    Map<String, Object> featMap = Map.of(
-                            "n", nVal, "p", pVal, "k", kVal,
-                            "temperature", tempVal, "humidity", humVal,
-                            "ph", phVal, "rainfall", rainVal,
-                            "soil_moisture", moistureVal
-                    );
+                    Map<String, Object> featMap = new LinkedHashMap<>();
+                    featMap.put("n", nVal);
+                    featMap.put("p", pVal);
+                    featMap.put("k", kVal);
+                    featMap.put("temperature", tempVal);
+                    featMap.put("humidity", humVal);
+                    featMap.put("ph", phVal);
+                    featMap.put("rainfall", rainVal);
+                    featMap.put("soil_moisture", moistureVal);
+                    if (dataMode.isTesting()) {
+                        featMap.put("data_mode", dataMode.name());
+                    }
                     Map<String, Object> aiResult = aiClient.inferTabular(featMap);
                     record.put("tabularStatus", "COMPLETED");
                     record.put("predictedWaterNeed", aiResult.get("water_need"));
@@ -393,7 +478,7 @@ public class AgriculturalAnalysisService {
                     record.put("recommendedCrop", aiResult.get("recommended_crop"));
                     record.put("cropConfidence", aiResult.get("crop_confidence"));
                     record.put("tabularModelVersion", aiResult.get("model_version"));
-                    record.put("labelProvenance", "rule_derived");
+                    record.put("labelProvenance", usedDemoInputs ? "hybrid_testing_rule_derived" : "rule_derived");
                     record.put("labelMethod", "agronomic_rule_v1");
                     record.put("tabularDisclaimer", aiResult.get("disclaimer"));
                 } catch (Exception e) {
@@ -446,9 +531,29 @@ public class AgriculturalAnalysisService {
 
     private static boolean isRealTelemetrySource(Map<String, Object> item) {
         String source = String.valueOf(item.getOrDefault("source", "")).trim().toUpperCase();
-        if (!Set.of("MANUAL", "SENSOR").contains(source)) return false;
+        return Set.of("MANUAL", "SENSOR").contains(source);
+    }
+
+    private static String resolveInputSourceLabel(Map<String, Object> item) {
+        String source = String.valueOf(item.getOrDefault("source", "")).trim().toUpperCase();
         String sensorId = String.valueOf(item.getOrDefault("sensorId", "")).toUpperCase();
-        return !("SENSOR".equals(source) && sensorId.contains("DHT11"));
+        if ("SENSOR".equals(source)) {
+            if (sensorId.contains("FC-28") || sensorId.contains("FC28")) return "FC28_SENSOR";
+            if (sensorId.contains("DHT11")) return "DHT11_SENSOR";
+            return "SENSOR";
+        }
+        return source.isBlank() ? "UNKNOWN" : source;
+    }
+
+    private static String mapDemoMeasurementType(String demoType) {
+        if (demoType == null) return null;
+        return switch (demoType.trim().toUpperCase()) {
+            case "TEMPERATURE" -> "AIR_TEMPERATURE";
+            case "HUMIDITY" -> "RELATIVE_HUMIDITY";
+            case "PH" -> "SOIL_PH";
+            case "NITROGEN", "PHOSPHORUS", "POTASSIUM", "RAINFALL" -> demoType.trim().toUpperCase();
+            default -> null;
+        };
     }
 
     private void resolveDiseaseEngineState(String farmId, String fieldId, Map<String, Object> record) {
