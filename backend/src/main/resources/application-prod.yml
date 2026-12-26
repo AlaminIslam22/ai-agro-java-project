@@ -11,6 +11,8 @@ server:
   port: 8080
 
 agroai:
+  # Production is strictly locked to real/verified inputs only; never inherit TESTING mode.
+  data-mode: PRODUCTION
   security:
     allow-mock-tokens: false
   cors:
