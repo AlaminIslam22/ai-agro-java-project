@@ -29,6 +29,14 @@ service cloud.firestore {
         get(/databases/$(database)/documents/farm_members/$(membershipDocId(farmId, request.auth.token.safeUid))).data.status == 'ACTIVE';
     }
 
+    function isFarmManager(farmId) {
+      // Restrict applicant PII and management records to active OWNER or MANAGER (excludes OBSERVER)
+      return hasSafeUid() &&
+        exists(/databases/$(database)/documents/farm_members/$(membershipDocId(farmId, request.auth.token.safeUid))) &&
+        get(/databases/$(database)/documents/farm_members/$(membershipDocId(farmId, request.auth.token.safeUid))).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/farm_members/$(membershipDocId(farmId, request.auth.token.safeUid))).data.role in ['OWNER', 'MANAGER'];
+    }
+
     function assignmentDocPath(fieldId, safeFarmerUid) {
       return /databases/$(database)/documents/field_assignments/$( 'asgn_fld_' + fieldId + '::' + safeFarmerUid );
     }
@@ -147,30 +155,30 @@ service cloud.firestore {
 
     // --- Job Applications Collection ---
     match /applications/{applicationId} {
-      // Candidate applicant or active farm members can read application
+      // Candidate applicant or active OWNER/MANAGER only (OBSERVER cannot access applicant PII)
       allow read: if isAuthenticated() && (
         resource.data.applicantUid == request.auth.uid ||
-        isFarmMember(resource.data.farmId)
+        isFarmManager(resource.data.farmId)
       );
       allow write: if false;
     }
 
     // --- Application History Collection (Audit Trail) ---
     match /application_history/{historyId} {
-      // Candidate applicant or active farm members can view application history
+      // Candidate applicant or active OWNER/MANAGER only
       allow read: if isAuthenticated() && (
         resource.data.applicantUid == request.auth.uid ||
-        isFarmMember(resource.data.farmId)
+        isFarmManager(resource.data.farmId)
       );
       allow write: if false;
     }
 
     // --- Application Messages Collection (Private Candidate Thread) ---
     match /application_messages/{messageId} {
-      // Candidate applicant or active farm members can view messages
+      // Candidate applicant or active OWNER/MANAGER only
       allow read: if isAuthenticated() && (
         resource.data.applicantUid == request.auth.uid ||
-        isFarmMember(resource.data.farmId)
+        isFarmManager(resource.data.farmId)
       );
       allow write: if false;
     }
@@ -185,6 +193,20 @@ service cloud.firestore {
     match /notification_outbox/{outboxId} {
       allow read, write: if false;
     }
+
+    // --- Asset Supply, Field Costs & Annual Farm Audit (Backend API Only) ---
+    // Matches AgroAI monitoring security model: all reads/writes go through authenticated Spring Boot APIs.
+    match /asset_catalog/{assetId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /asset_orders/{orderId} { allow read, write: if false; }
+    match /asset_order_history/{historyId} { allow read, write: if false; }
+    match /asset_confirmations/{confirmationId} { allow read, write: if false; }
+    match /field_costs/{costId} { allow read, write: if false; }
+    match /field_cost_history/{historyId} { allow read, write: if false; }
+    match /annual_farm_audits/{auditId} { allow read, write: if false; }
 
     // Monitoring data is only exposed through the authenticated backend API.
     match /field_images/{imageId} { allow read, write: if false; }
