@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { fieldService } from '../services/fieldService';
 import { assignmentService } from '../services/assignmentService';
 import { userService } from '../services/userService';
+import { apiClient } from '../services/apiClient';
 import {
   monitoringService,
   type MonitoringRecord,
@@ -54,6 +55,7 @@ export const FieldDetailsPage: React.FC = () => {
   const [loadingAssignment, setLoadingAssignment] = useState(false);
 
   // Telemetry & AI state
+  const [dataMode, setDataMode] = useState<'PRODUCTION' | 'TESTING'>('PRODUCTION');
   const [telemetryReadings, setTelemetryReadings] = useState<MonitoringRecord[]>([]);
   const [latestAnalysis, setLatestAnalysis] = useState<MonitoringRecord | null>(null);
   const [latestDiseaseAnalysis, setLatestDiseaseAnalysis] = useState<MonitoringRecord | null>(null);
@@ -172,7 +174,7 @@ export const FieldDetailsPage: React.FC = () => {
     setModelAvailability(null);
     setLoadingAi(true);
     try {
-      const [telemetryResp, agriResp, diseaseResp, availabilityResp] =
+      const [telemetryResp, agriResp, diseaseResp, availabilityResp, modeResp] =
         await Promise.all([
           monitoringService.telemetry(activeFarm.farmId, fieldId).catch(() => ({ data: [] })),
           monitoringService
@@ -184,11 +186,73 @@ export const FieldDetailsPage: React.FC = () => {
           monitoringService
             .diseaseAvailability(activeFarm.farmId, fieldId)
             .catch(() => ({ data: null })),
+          apiClient
+            .get<{ data?: { dataMode?: string } }>('/health/data-mode')
+            .catch(() => ({ data: { data: { dataMode: 'PRODUCTION' } } })),
         ]);
 
       if (seq !== monitoringReqSeqRef.current) return;
 
-      setTelemetryReadings(telemetryResp.data || []);
+      const activeMode: 'PRODUCTION' | 'TESTING' =
+        modeResp.data?.data?.dataMode === 'TESTING' ? 'TESTING' : 'PRODUCTION';
+      setDataMode(activeMode);
+
+      const realList: MonitoringRecord[] = telemetryResp.data || [];
+      let mergedReadings: MonitoringRecord[] = realList;
+
+      // In TESTING MODE only, fill the 5 supplementary indicators (N, P, K, SOIL_PH, RAINFALL)
+      // from DemoTelemetryService. NEVER substitute demo values for FC-28 or DHT11 sensors.
+      if (activeMode === 'TESTING') {
+        const realTypes = new Set(
+          realList.map((r) => String(r.measurementType || '').toUpperCase())
+        );
+        try {
+          const demoResp = await monitoringService.demoTelemetry(activeFarm.farmId, fieldId);
+          const demo = demoResp.data;
+          if (
+            seq === monitoringReqSeqRef.current &&
+            demo?.source === 'SIMULATED' &&
+            demo.isDemo === true &&
+            demo.farmId === activeFarm.farmId &&
+            demo.fieldId === fieldId
+          ) {
+            const observedAt = new Date(demo.generatedAtEpochMs).toISOString();
+            const allowedMap: Record<string, string> = {
+              NITROGEN: 'NITROGEN',
+              PHOSPHORUS: 'PHOSPHORUS',
+              POTASSIUM: 'POTASSIUM',
+              PH: 'SOIL_PH',
+              RAINFALL: 'RAINFALL',
+            };
+            const demoRecords: MonitoringRecord[] = [];
+            for (const m of demo.measurements || []) {
+              const targetType = allowedMap[String(m.measurementType || '').toUpperCase()];
+              if (!targetType || realTypes.has(targetType)) continue;
+              if (typeof m.value !== 'number' || !Number.isFinite(m.value)) continue;
+              demoRecords.push({
+                id: `demo_${fieldId}_${targetType}`,
+                farmId: activeFarm.farmId,
+                fieldId,
+                measurementType: targetType,
+                value: m.value,
+                rawValue: m.value,
+                unit: m.unit,
+                observedAt,
+                observedAtEpochMs: demo.generatedAtEpochMs,
+                validationStatus: 'VALID',
+                source: 'DEMO_PROVIDER',
+                isDemo: true,
+              });
+            }
+            mergedReadings = [...realList, ...demoRecords];
+          }
+        } catch {
+          // Leave missing supplementary indicators honest (NO_DATA) if demo provider fails.
+        }
+      }
+
+      if (seq !== monitoringReqSeqRef.current) return;
+      setTelemetryReadings(mergedReadings);
 
       const analysesList = agriResp.data?.items || [];
       if (analysesList.length > 0) {
@@ -1038,16 +1102,35 @@ export const FieldDetailsPage: React.FC = () => {
               Field Telemetry Matrix (8 Core Agronomic Indicators)
             </h2>
           </div>
-          <span className="text-xs text-on-surface-variant font-semibold">
-            {telemetryReadings.length} In-situ Observations
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-on-surface-variant font-semibold">
+              {telemetryReadings.length} Observations
+            </span>
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                dataMode === 'TESTING'
+                  ? 'border-amber-400 bg-amber-100 text-amber-900'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              {dataMode === 'TESTING' ? 'TESTING MODE' : 'PRODUCTION MODE'}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-          {telemetry8Params.map((param: Telemetry8Param) => (
+          {telemetry8Params.map((param: Telemetry8Param) => {
+            const matchedRecord = telemetryReadings.find(
+              (r) => String(r.measurementType || '').toUpperCase() === param.key
+            );
+            const isDemoParam =
+              matchedRecord?.source === 'DEMO_PROVIDER' || matchedRecord?.isDemo === true;
+            return (
             <div
               key={param.key}
-              className="bg-surface-container-lowest rounded-xl p-3.5 border border-outline-variant/30 shadow-sm flex flex-col justify-between"
+              className={`bg-surface-container-lowest rounded-xl p-3.5 border shadow-sm flex flex-col justify-between ${
+                isDemoParam ? 'border-amber-300/80' : 'border-outline-variant/30'
+              }`}
             >
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -1071,17 +1154,19 @@ export const FieldDetailsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-3 pt-2 border-t border-outline-variant/20 flex items-center justify-between">
+              <div className="mt-3 pt-2 border-t border-outline-variant/20 flex items-center justify-between gap-1">
                 <span
                   className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${
-                    param.validationStatus === 'VALID'
+                    isDemoParam
+                      ? 'bg-amber-100 text-amber-900'
+                      : param.validationStatus === 'VALID'
                       ? 'bg-emerald-50 text-emerald-700'
                       : param.validationStatus === 'OUT_OF_RANGE'
                       ? 'bg-amber-100 text-amber-900'
                       : 'bg-surface-container text-on-surface-variant'
                   }`}
                 >
-                  {param.validationStatus}
+                  {isDemoParam ? 'DEMO' : param.validationStatus === 'VALID' ? 'REAL' : param.validationStatus}
                 </span>
                 {param.observedAt && (
                   <span
@@ -1093,7 +1178,8 @@ export const FieldDetailsPage: React.FC = () => {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>
