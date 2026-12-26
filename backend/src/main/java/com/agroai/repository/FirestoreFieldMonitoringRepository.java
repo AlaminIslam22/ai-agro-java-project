@@ -127,7 +127,7 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
 
             Query indexedQuery = query.orderBy("createdAtEpochMs", Direction.DESCENDING).orderBy(FieldPath.documentId(), Direction.DESCENDING);
             if (afterId != null) {
-                DocumentSnapshot after = ref.document(afterId).get().get();
+                DocumentSnapshot after = ref.document(afterId).get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (!after.exists() || !farmId.equals(after.getString("farmId")) || !fieldId.equals(after.getString("fieldId"))) {
                     throw new IllegalArgumentException("Cursor is invalid for this field");
                 }
@@ -141,11 +141,11 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
 
             QuerySnapshot result;
             try {
-                result = indexedQuery.limit(size + 1).get().get();
+                result = indexedQuery.limit(size + 1).get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception queryEx) {
                 log.warn("Composite indexed query failed for collection {} (missing index? Falling back to unindexed query with in-memory sort): {}", collection, queryEx.getMessage());
                 Query unindexed = query.limit(CursorPagination.MAX_PAGE_SIZE);
-                QuerySnapshot fallbackSnap = unindexed.get().get();
+                QuerySnapshot fallbackSnap = unindexed.get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 List<QueryDocumentSnapshot> sortedDocs = new ArrayList<>();
                 for (QueryDocumentSnapshot doc : fallbackSnap.getDocuments()) {
                     if (farmId.equals(doc.getString("farmId")) && fieldId.equals(doc.getString("fieldId"))) {
@@ -223,7 +223,7 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
     }
 
     @Override
-    public synchronized void deleteWithActivity(String collection, String id, Map<String, Object> activity) {
+    public void deleteWithActivity(String collection, String id, Map<String, Object> activity) {
         ensureCollection(collection);
         if (firebaseConfig.isInitialized()) {
             try {
@@ -238,10 +238,12 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 throw new DatabaseUnavailableException("Unable to delete monitoring record", e);
             }
         } else {
-            Map<String, Map<String, Object>> records = memory.get(collection);
-            if (records != null) records.remove(id);
-            memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
-                    .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            synchronized (memory) {
+                Map<String, Map<String, Object>> records = memory.get(collection);
+                if (records != null) records.remove(id);
+                memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
+                        .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            }
         }
     }
 
