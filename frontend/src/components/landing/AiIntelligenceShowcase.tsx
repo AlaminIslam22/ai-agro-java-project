@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useScrollReveal } from '../../hooks/useScrollReveal';
-import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.jpg';
+import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.webp';
 
 type ShowcaseTab = 'disease' | 'research' | 'advisory';
 
