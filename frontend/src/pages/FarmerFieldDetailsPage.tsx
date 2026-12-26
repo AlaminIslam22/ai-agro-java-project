@@ -20,7 +20,7 @@ import {
 } from '../components/monitoring/LeafDiseaseProcessingCard';
 import { FieldMonitoringActionsBar } from '../components/monitoring/FieldMonitoringActionsBar';
 import { IoTDeviceConnectionPanel } from '../components/monitoring/IoTDeviceConnectionPanel';
-import heroAgricultureImg from '../assets/landing/hero-agriculture.jpg';
+import heroAgricultureImg from '../assets/landing/hero-agriculture.webp';
 
 function parseApiErrorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err)) {
