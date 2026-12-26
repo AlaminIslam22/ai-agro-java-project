@@ -17,7 +17,7 @@ import {
   aggregateFarmTelemetry,
   type BadgeSeverity,
 } from '../utils/farmAiInsights';
-import heroAgricultureImg from '../assets/landing/hero-agriculture.jpg';
+import heroAgricultureImg from '../assets/landing/hero-agriculture.webp';
 
 const getBadgeClass = (badge: BadgeSeverity): string => {
   switch (badge) {
