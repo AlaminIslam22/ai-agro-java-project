@@ -19,6 +19,17 @@ if ([string]::IsNullOrWhiteSpace($serviceKey)) {
     throw 'AGROAI_AI_SERVICE_KEY in ai-service/.env is empty. Set the same shared service key for local backend and AI service.'
 }
 
+# Default to the local agroai-production-v2 service account if env vars are unset (never print contents).
+$previousProjectId = $env:FIREBASE_PROJECT_ID
+$previousCredentials = $env:GOOGLE_APPLICATION_CREDENTIALS
+$defaultV2Key = 'D:\agroai-secrets\agroai-production-v2-service-account.json'
+if ([string]::IsNullOrWhiteSpace($env:FIREBASE_PROJECT_ID) -and (Test-Path -LiteralPath $defaultV2Key)) {
+    $env:FIREBASE_PROJECT_ID = 'agroai-production-v2'
+}
+if ([string]::IsNullOrWhiteSpace($env:GOOGLE_APPLICATION_CREDENTIALS) -and (Test-Path -LiteralPath $defaultV2Key)) {
+    $env:GOOGLE_APPLICATION_CREDENTIALS = $defaultV2Key
+}
+
 # The key stays in this process environment and is inherited by Spring Boot. Never print it.
 $previousServiceKey = $env:AGROAI_AI_SERVICE_KEY
 $env:AGROAI_AI_SERVICE_KEY = $serviceKey
@@ -34,6 +45,8 @@ finally {
     } else {
         Remove-Item Env:AGROAI_AI_SERVICE_KEY -ErrorAction SilentlyContinue
     }
+    if ($null -ne $previousProjectId) { $env:FIREBASE_PROJECT_ID = $previousProjectId } else { Remove-Item Env:FIREBASE_PROJECT_ID -ErrorAction SilentlyContinue }
+    if ($null -ne $previousCredentials) { $env:GOOGLE_APPLICATION_CREDENTIALS = $previousCredentials } else { Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS -ErrorAction SilentlyContinue }
     Remove-Variable serviceKey -ErrorAction SilentlyContinue
     Remove-Variable previousServiceKey -ErrorAction SilentlyContinue
 }
