@@ -129,13 +129,43 @@ public class SoilTelemetryService {
         if (request.observedAt() == null || request.observedAt().isAfter(Instant.now().plusSeconds(300)))
             throw new IllegalArgumentException("Invalid device sample timestamp");
         requireSensorRange(request.soilMoisturePercent(), 0, 100, "soil moisture");
+        if (request.temperatureCelsius() != null) {
+            requireSensorRange(request.temperatureCelsius(), -20, 60, "temperature");
+        }
+        if (request.humidityPercent() != null) {
+            requireSensorRange(request.humidityPercent(), 0, 100, "humidity");
+        }
         String actor = "device:" + deviceId;
-        SubmitTelemetryRequest reading = new SubmitTelemetryRequest("SOIL_MOISTURE", request.soilMoisturePercent(), "%",
+        List<Map<String, Object>> persisted = new ArrayList<>();
+        boolean anyNew = false;
+
+        SubmitTelemetryRequest moistureReading = new SubmitTelemetryRequest("SOIL_MOISTURE", request.soilMoisturePercent(), "%",
                 request.observedAt(), "SENSOR", deviceId + ":FC-28", request.sampleId() + ":moisture");
-        validateReadingRequest(reading);
-        ReadingOutcome outcome = processReading(farmId, field.getFieldId(), actor, reading);
-        if (!outcome.replayed()) triggerAutomaticEvaluation(farmId, field.getFieldId(), actor);
-        return List.of(outcome.reading());
+        validateReadingRequest(moistureReading);
+        ReadingOutcome moistureOutcome = processReading(farmId, field.getFieldId(), actor, moistureReading);
+        persisted.add(moistureOutcome.reading());
+        if (!moistureOutcome.replayed()) anyNew = true;
+
+        if (request.temperatureCelsius() != null) {
+            SubmitTelemetryRequest tempReading = new SubmitTelemetryRequest("AIR_TEMPERATURE", request.temperatureCelsius(), "C",
+                    request.observedAt(), "SENSOR", deviceId + ":DHT11", request.sampleId() + ":temperature");
+            validateReadingRequest(tempReading);
+            ReadingOutcome tempOutcome = processReading(farmId, field.getFieldId(), actor, tempReading);
+            persisted.add(tempOutcome.reading());
+            if (!tempOutcome.replayed()) anyNew = true;
+        }
+
+        if (request.humidityPercent() != null) {
+            SubmitTelemetryRequest humidityReading = new SubmitTelemetryRequest("RELATIVE_HUMIDITY", request.humidityPercent(), "%",
+                    request.observedAt(), "SENSOR", deviceId + ":DHT11", request.sampleId() + ":humidity");
+            validateReadingRequest(humidityReading);
+            ReadingOutcome humidityOutcome = processReading(farmId, field.getFieldId(), actor, humidityReading);
+            persisted.add(humidityOutcome.reading());
+            if (!humidityOutcome.replayed()) anyNew = true;
+        }
+
+        if (anyNew) triggerAutomaticEvaluation(farmId, field.getFieldId(), actor);
+        return List.copyOf(persisted);
     }
 
     private void triggerAutomaticEvaluation(String farmId, String fieldId, String actorUid) {
