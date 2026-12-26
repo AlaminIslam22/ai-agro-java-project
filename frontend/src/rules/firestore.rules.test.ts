@@ -543,4 +543,87 @@ describe('Cloud Firestore Security Rules Emulator Tests', () => {
       status: 'PENDING',
     }));
   });
+
+  it('[RULE-31] Active MANAGER can read applicant PII collections; active OBSERVER and revoked MANAGER are denied', async () => {
+    const MANAGER_UID = 'user-manager-404';
+    const MANAGER_SAFE_UID = encodeSafeUid(MANAGER_UID);
+    const OBSERVER_UID = 'user-observer-505';
+    const OBSERVER_SAFE_UID = encodeSafeUid(OBSERVER_UID);
+    const appCharlieId = `app_job-pub-01::${CHARLIE_SAFE_UID}`;
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'farm_members', `mbr_${FARM_PRIVATE}::${MANAGER_SAFE_UID}`), {
+        farmId: FARM_PRIVATE,
+        userId: MANAGER_UID,
+        status: 'ACTIVE',
+        role: 'MANAGER',
+      });
+      await setDoc(doc(db, 'farm_members', `mbr_${FARM_PRIVATE}::${OBSERVER_SAFE_UID}`), {
+        farmId: FARM_PRIVATE,
+        userId: OBSERVER_UID,
+        status: 'ACTIVE',
+        role: 'OBSERVER',
+      });
+    });
+
+    const managerDb = testEnv.authenticatedContext(MANAGER_UID, { safeUid: MANAGER_SAFE_UID }).firestore();
+    await assertSucceeds(getDoc(doc(managerDb, 'applications', appCharlieId)));
+    await assertSucceeds(getDoc(doc(managerDb, 'application_history', 'hist_01')));
+    await assertSucceeds(getDoc(doc(managerDb, 'application_messages', 'msg_01')));
+
+    const observerDb = testEnv.authenticatedContext(OBSERVER_UID, { safeUid: OBSERVER_SAFE_UID }).firestore();
+    await assertFails(getDoc(doc(observerDb, 'applications', appCharlieId)));
+    await assertFails(getDoc(doc(observerDb, 'application_history', 'hist_01')));
+    await assertFails(getDoc(doc(observerDb, 'application_messages', 'msg_01')));
+
+    // Bob has REVOKED MANAGER membership on FARM_PRIVATE (seeded in beforeEach)
+    const bobDb = testEnv.authenticatedContext(BOB_UID, { safeUid: BOB_SAFE_UID }).firestore();
+    await assertFails(getDoc(doc(bobDb, 'applications', appCharlieId)));
+    await assertFails(getDoc(doc(bobDb, 'application_history', 'hist_01')));
+    await assertFails(getDoc(doc(bobDb, 'application_messages', 'msg_01')));
+  });
+
+  it('[RULE-32] Asset supply, field cost, and annual audit collections deny direct client reads and writes (backend API only)', async () => {
+    const collections = [
+      'asset_orders',
+      'asset_order_history',
+      'asset_confirmations',
+      'field_costs',
+      'field_cost_history',
+      'annual_farm_audits',
+    ];
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      for (const col of collections) {
+        await setDoc(doc(db, col, 'fixture-1'), {
+          farmId: FARM_PRIVATE,
+          fieldId: FIELD_ACTIVE,
+        });
+      }
+      await setDoc(doc(db, 'asset_catalog', 'ast_inp_01'), {
+        name: 'Rice Seeds',
+        active: true,
+      });
+    });
+
+    const aliceDb = testEnv.authenticatedContext(ALICE_UID, { safeUid: ALICE_SAFE_UID }).firestore();
+    const charlieDb = testEnv.authenticatedContext(CHARLIE_FARMER_UID, { safeUid: CHARLIE_SAFE_UID }).firestore();
+    const strangerDb = testEnv.authenticatedContext('stranger-999', { safeUid: encodeSafeUid('stranger-999') }).firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    // Authenticated users can read catalog, cannot write
+    await assertSucceeds(getDoc(doc(charlieDb, 'asset_catalog', 'ast_inp_01')));
+    await assertFails(getDoc(doc(unauthedDb, 'asset_catalog', 'ast_inp_01')));
+    await assertFails(setDoc(doc(aliceDb, 'asset_catalog', 'ast_hack'), { name: 'Hack' }));
+
+    // Direct client reads and writes strictly denied for all operational & audit collections
+    for (const col of collections) {
+      await assertFails(getDoc(doc(aliceDb, col, 'fixture-1')));
+      await assertFails(getDoc(doc(charlieDb, col, 'fixture-1')));
+      await assertFails(getDoc(doc(strangerDb, col, 'fixture-1')));
+      await assertFails(setDoc(doc(aliceDb, col, 'hack-1'), { farmId: FARM_PRIVATE }));
+      await assertFails(setDoc(doc(charlieDb, col, 'hack-2'), { farmId: FARM_PRIVATE }));
+    }
+  });
 });
