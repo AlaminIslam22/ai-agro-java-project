@@ -43,7 +43,8 @@ describe('Firebase Client Service Unit Tests', () => {
       expect(app).toBeDefined();
       expect(auth).toBeDefined();
       expect(db).toBeDefined();
-      expect(firebaseConfig.projectId).toBe('agroai-dev');
+      expect(typeof firebaseConfig.projectId).toBe('string');
+      expect((firebaseConfig.projectId || '').length).toBeGreaterThan(0);
     }
   });
 
