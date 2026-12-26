@@ -38,6 +38,7 @@ def infer_tabular(
     require_backend_key(x_ai_service_key)
     try:
         water_need, wn_conf, field_status, fs_conf, model_version, rec_crop, crop_conf = predict_field_status(features)
+        is_testing = features.data_mode == "TESTING"
         return TabularInferenceResponse(
             status="COMPLETED",
             model_version=model_version,
@@ -47,6 +48,12 @@ def infer_tabular(
             field_status_confidence=fs_conf,
             recommended_crop=rec_crop,
             crop_confidence=crop_conf,
+            data_mode=features.data_mode,
+            testing_warning=(
+                "TESTING MODE: Prediction may include demo provider values for unavailable sensors alongside real FC-28/DHT11 readings."
+                if is_testing
+                else None
+            ),
         )
     except TabularModelUnavailable as exc:
         raise HTTPException(
