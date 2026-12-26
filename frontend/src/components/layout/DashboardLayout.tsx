@@ -50,6 +50,8 @@ export const DashboardLayout: React.FC = () => {
           { label: t('nav.dashboard'), path: '/dashboard', icon: 'dashboard' },
           { label: t('nav.farms'), path: '/dashboard/farms', icon: 'warehouse' },
           { label: t('nav.fields'), path: '/dashboard/fields', icon: 'crop_free' },
+          { label: 'Asset Requests', path: '/dashboard/asset-requests', icon: 'inventory_2' },
+          { label: 'Annual Audit Report', path: '/dashboard/annual-audit', icon: 'fact_check' },
         ],
       },
       {
@@ -101,6 +103,7 @@ export const DashboardLayout: React.FC = () => {
           { label: t('farmer.myAssignments'), path: '/farmer/assignments', icon: 'assignment' },
           { label: t('farmer.myApplications'), path: '/farmer/applications', icon: 'assignment_ind' },
           { label: t('farmer.paymentHistory'), path: '/farmer/payments', icon: 'receipt_long' },
+          { label: 'Annual Audit Report', path: '/farmer/annual-audit', icon: 'fact_check' },
           { label: t('farmer.myReviews'), path: '/farmer/reviews', icon: 'star' },
         ],
       },
