@@ -266,14 +266,31 @@ public class JobApplicationService {
 
     /**
      * Retrieves application details by ID.
-     * Restricted to applicant or active farm members.
+     * Restricted to the applicant or active farm OWNER/MANAGER to protect applicant PII.
      */
     public JobApplicationResponseDTO getApplicationById(String applicationId, FirebaseUserDetails user) {
         String cleanAppId = KeyEncoder.validateApplicationId(applicationId);
         JobApplication app = applicationRepository.findById(cleanAppId)
                 .orElseThrow(() -> new ApplicationNotFoundException(cleanAppId));
 
-        verifyApplicantOrFarmMember(app, user.getUid());
+        verifyApplicantOrFarmManager(app, user.getUid());
+        return JobApplicationResponseDTO.fromEntity(app);
+    }
+
+    /**
+     * Retrieves application details scoped strictly to a specific farm.
+     * Prevents cross-farm application lookup and restricts applicant PII to active OWNER/MANAGER.
+     */
+    public JobApplicationResponseDTO getApplicationByIdForFarm(String farmId, String applicationId, FirebaseUserDetails user) {
+        String cleanFarmId = KeyEncoder.validateFarmId(farmId);
+        String cleanAppId = KeyEncoder.validateApplicationId(applicationId);
+        verifyManagerOrOwnerRole(cleanFarmId, user.getUid());
+
+        JobApplication app = applicationRepository.findById(cleanAppId)
+                .orElseThrow(() -> new ApplicationNotFoundException(cleanAppId));
+        if (!cleanFarmId.equals(app.getFarmId())) {
+            throw new ApplicationNotFoundException(cleanAppId);
+        }
         return JobApplicationResponseDTO.fromEntity(app);
     }
 
@@ -389,14 +406,14 @@ public class JobApplicationService {
 
     /**
      * Retrieves the audit history for an application.
-     * Restricted to applicant or active farm members.
+     * Restricted to applicant or active farm OWNER/MANAGER.
      */
     public List<ApplicationHistoryResponseDTO> getApplicationHistory(String applicationId, FirebaseUserDetails user) {
         String cleanAppId = KeyEncoder.validateApplicationId(applicationId);
         JobApplication app = applicationRepository.findById(cleanAppId)
                 .orElseThrow(() -> new ApplicationNotFoundException(cleanAppId));
 
-        verifyApplicantOrFarmMember(app, user.getUid());
+        verifyApplicantOrFarmManager(app, user.getUid());
 
         List<ApplicationHistory> list = historyRepository.findByApplicationId(cleanAppId);
         return list.stream()
@@ -440,13 +457,14 @@ public class JobApplicationService {
 
     /**
      * Retrieves the message thread for an application.
+     * Restricted to applicant or active farm OWNER/MANAGER.
      */
     public List<ApplicationMessageResponseDTO> getMessages(String applicationId, FirebaseUserDetails user) {
         String cleanAppId = KeyEncoder.validateApplicationId(applicationId);
         JobApplication app = applicationRepository.findById(cleanAppId)
                 .orElseThrow(() -> new ApplicationNotFoundException(cleanAppId));
 
-        verifyApplicantOrFarmMember(app, user.getUid());
+        verifyApplicantOrFarmManager(app, user.getUid());
 
         List<ApplicationMessage> messages = messageRepository.findByApplicationIdOrderBySentAtAsc(cleanAppId);
         return messages.stream()
@@ -588,16 +606,18 @@ public class JobApplicationService {
         }
     }
 
-    private void verifyApplicantOrFarmMember(JobApplication app, String uid) {
+    private void verifyApplicantOrFarmManager(JobApplication app, String uid) {
         if (uid.equals(app.getApplicantUid())) {
             return;
         }
         Optional<FarmMembership> membership = membershipRepository.findMembership(app.getFarmId(), uid);
-        if (membership.isPresent() && membership.get().getStatus() == MembershipStatus.ACTIVE) {
+        if (membership.isPresent()
+                && membership.get().getStatus() == MembershipStatus.ACTIVE
+                && (membership.get().getRole() == FarmRole.OWNER || membership.get().getRole() == FarmRole.MANAGER)) {
             return;
         }
         throw new UnauthorizedResourceAccessException("application", app.getApplicationId(),
-                "Access denied: you are neither the applicant nor an active farm member");
+                "Access denied: only the applicant or an active farm OWNER/MANAGER can access application details");
     }
 
     private FarmRole verifyManagerOrOwnerRole(String farmId, String uid) {
