@@ -9,6 +9,7 @@ import com.agroai.monitoring.MonitoringAuthorizationService;
 import com.agroai.repository.CursorPage;
 import com.agroai.repository.FieldMonitoringRepository;
 import com.agroai.repository.FieldRepository;
+import com.agroai.util.ConcurrentIo;
 import com.agroai.util.CursorPagination;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,7 @@ public class AgriculturalAnalysisService {
     private final AiInferenceClient aiClient;
     private final Executor executor;
     private final FieldRepository fieldRepository;
+    private ConcurrentIo ioConcurrency;
     private final Set<String> automaticEvaluationsInFlight = ConcurrentHashMap.newKeySet();
     private static final long MAX_EVIDENCE_AGE_SECONDS = 24 * 60 * 60;
     private static final long AUTOMATIC_EVALUATION_COOLDOWN_SECONDS = 5 * 60;
@@ -66,6 +68,20 @@ public class AgriculturalAnalysisService {
         this.aiClient = aiClient;
         this.executor = executor != null ? executor : java.util.concurrent.ForkJoinPool.commonPool();
         this.fieldRepository = fieldRepository;
+    }
+
+    @Autowired(required = false)
+    public void setIoConcurrency(@org.springframework.beans.factory.annotation.Qualifier("ioConcurrency") ConcurrentIo ioConcurrency) {
+        this.ioConcurrency = ioConcurrency;
+    }
+
+    private <T> List<T> runParallelIo(List<java.util.function.Supplier<T>> tasks) {
+        if (ioConcurrency != null) {
+            return ioConcurrency.runAll(tasks);
+        }
+        try (ConcurrentIo local = new ConcurrentIo()) {
+            return local.runAll(tasks);
+        }
     }
 
     public Map<String, Object> create(String farmId, String fieldId, String uid) {
@@ -533,8 +549,27 @@ public class AgriculturalAnalysisService {
                 ? authorizedField.getCropType().name() : null);
         summary.put("generatedAt", Instant.now().toString());
 
-        CursorPage<Map<String, Object>> page = repository.page(
-                "ai_analysis_results", farmId, resolvedFieldId, null, 20, Map.of(), null, null);
+        // Fan out the 4 independent read calls concurrently AFTER authorization succeeds.
+        @SuppressWarnings("unchecked")
+        List<Object> parallelResults = runParallelIo(List.of(
+                () -> repository.page("ai_analysis_results", farmId, resolvedFieldId, null, 20, Map.of(), null, null),
+                () -> repository.page("soil_telemetry", farmId, resolvedFieldId, null, 25, Map.of(), null, null),
+                () -> {
+                    Map<String, Object> fallback = Map.of("available", false, "status", "MODEL_UNAVAILABLE");
+                    if (aiClient == null) return fallback;
+                    try {
+                        Map<String, Object> availResp = aiClient.availability();
+                        return availResp != null ? availResp : fallback;
+                    } catch (Exception ignored) {
+                        // Fail-closed availability
+                        return fallback;
+                    }
+                },
+                () -> repository.page("irrigation_plans", farmId, resolvedFieldId, null, 1, Map.of(), null, null)
+        ));
+
+        @SuppressWarnings("unchecked")
+        CursorPage<Map<String, Object>> page = (CursorPage<Map<String, Object>>) parallelResults.get(0);
         Map<String, Object> latestTabular = null;
         Map<String, Object> latestDisease = null;
         if (page != null && page.items() != null) {
@@ -559,8 +594,8 @@ public class AgriculturalAnalysisService {
         Map<String, Object> latestTelemetryByType = new LinkedHashMap<>();
         long staleCutoffMs = Instant.now().minusSeconds(24 * 60 * 60).toEpochMilli();
         boolean anyStaleTelemetry = false;
-        CursorPage<Map<String, Object>> telPage = repository.page(
-                "soil_telemetry", farmId, resolvedFieldId, null, 25, Map.of(), null, null);
+        @SuppressWarnings("unchecked")
+        CursorPage<Map<String, Object>> telPage = (CursorPage<Map<String, Object>>) parallelResults.get(1);
         if (telPage != null && telPage.items() != null) {
             for (Map<String, Object> t : telPage.items()) {
                 String mType = String.valueOf(t.getOrDefault("measurementType", ""));
@@ -576,19 +611,12 @@ public class AgriculturalAnalysisService {
         summary.put("latestTelemetry", latestTelemetryByType);
         summary.put("hasStaleTelemetry", anyStaleTelemetry);
 
-        Map<String, Object> diseaseAvail = Map.of("available", false, "status", "MODEL_UNAVAILABLE");
-        if (aiClient != null) {
-            try {
-                Map<String, Object> availResp = aiClient.availability();
-                if (availResp != null) diseaseAvail = availResp;
-            } catch (Exception ignored) {
-                // Fail-closed availability
-            }
-        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> diseaseAvail = (Map<String, Object>) parallelResults.get(2);
         summary.put("diseaseAvailability", diseaseAvail);
 
-        CursorPage<Map<String, Object>> irrPage = repository.page(
-                "irrigation_plans", farmId, resolvedFieldId, null, 1, Map.of(), null, null);
+        @SuppressWarnings("unchecked")
+        CursorPage<Map<String, Object>> irrPage = (CursorPage<Map<String, Object>>) parallelResults.get(3);
         Map<String, Object> latestIrrigation = irrPage != null && irrPage.items() != null && !irrPage.items().isEmpty()
                 ? irrPage.items().get(0) : null;
         summary.put("latestIrrigationPlan", latestIrrigation);
@@ -627,29 +655,43 @@ public class AgriculturalAnalysisService {
         if (farmFields == null || farmFields.isEmpty()) {
             return results;
         }
-        for (Field f : farmFields) {
-            if (f.getStatus() == FieldStatus.ARCHIVED) {
-                continue;
-            }
+        List<Field> activeFields = farmFields.stream()
+                .filter(f -> f.getStatus() != FieldStatus.ARCHIVED && f.getFieldId() != null && !f.getFieldId().isBlank())
+                .toList();
+        if (activeFields.isEmpty()) {
+            return results;
+        }
+
+        List<java.util.function.Supplier<Map<String, Object>>> tasks = new ArrayList<>(activeFields.size());
+        for (Field f : activeFields) {
             String canonicalFieldId = f.getFieldId();
-            if (canonicalFieldId == null || canonicalFieldId.isBlank()) {
-                continue;
-            }
-            try {
-                authorization.requireReadAccess(farmId, canonicalFieldId, uid);
-            } catch (UnauthorizedResourceAccessException e) {
-                continue;
-            }
-            CursorPage<Map<String, Object>> pageCanonical = repository.page("ai_analysis_results", farmId, canonicalFieldId, null, 10, Map.of(), null, null);
-            Map<String, Object> chosen = null;
-            if (pageCanonical != null && !pageCanonical.items().isEmpty()) {
-                chosen = pageCanonical.items().stream()
-                        .filter(item -> !DiseaseAnalysisService.ANALYSIS_TYPE.equals(item.get("analysisType")))
-                        .findFirst()
-                        .orElse(null);
-            }
-            if (f.getLocalFieldId() != null && !f.getLocalFieldId().isBlank() && !f.getLocalFieldId().equals(canonicalFieldId)) {
-                CursorPage<Map<String, Object>> pageLocal = repository.page("ai_analysis_results", farmId, f.getLocalFieldId(), null, 10, Map.of(), null, null);
+            String localFieldId = f.getLocalFieldId();
+            tasks.add(() -> {
+                try {
+                    authorization.requireReadAccess(farmId, canonicalFieldId, uid);
+                } catch (UnauthorizedResourceAccessException e) {
+                    return null;
+                }
+                boolean hasDistinctLocal = localFieldId != null && !localFieldId.isBlank() && !localFieldId.equals(canonicalFieldId);
+                CursorPage<Map<String, Object>> pageCanonical;
+                CursorPage<Map<String, Object>> pageLocal = null;
+                if (hasDistinctLocal) {
+                    List<CursorPage<Map<String, Object>>> both = runParallelIo(List.of(
+                            () -> repository.page("ai_analysis_results", farmId, canonicalFieldId, null, 10, Map.of(), null, null),
+                            () -> repository.page("ai_analysis_results", farmId, localFieldId, null, 10, Map.of(), null, null)
+                    ));
+                    pageCanonical = both.get(0);
+                    pageLocal = both.get(1);
+                } else {
+                    pageCanonical = repository.page("ai_analysis_results", farmId, canonicalFieldId, null, 10, Map.of(), null, null);
+                }
+                Map<String, Object> chosen = null;
+                if (pageCanonical != null && !pageCanonical.items().isEmpty()) {
+                    chosen = pageCanonical.items().stream()
+                            .filter(item -> !DiseaseAnalysisService.ANALYSIS_TYPE.equals(item.get("analysisType")))
+                            .findFirst()
+                            .orElse(null);
+                }
                 if (pageLocal != null && !pageLocal.items().isEmpty()) {
                     Map<String, Object> localItem = pageLocal.items().stream()
                             .filter(item -> !DiseaseAnalysisService.ANALYSIS_TYPE.equals(item.get("analysisType")))
@@ -659,9 +701,16 @@ public class AgriculturalAnalysisService {
                         chosen = localItem;
                     }
                 }
-            }
+                return chosen;
+            });
+        }
+
+        List<Map<String, Object>> fieldResults = runParallelIo(tasks);
+        for (int i = 0; i < activeFields.size(); i++) {
+            Map<String, Object> chosen = fieldResults.get(i);
             if (chosen != null) {
-                results.put(canonicalFieldId, chosen);
+                Field f = activeFields.get(i);
+                results.put(f.getFieldId(), chosen);
                 if (f.getLocalFieldId() != null && !f.getLocalFieldId().isBlank()) {
                     results.put(f.getLocalFieldId(), chosen);
                 }
