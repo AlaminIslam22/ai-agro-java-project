@@ -9,6 +9,7 @@ import { DashboardLayout } from './components/layout/DashboardLayout';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { RouteTransitionLoader } from './components/common/RouteTransitionLoader';
 import { PageSkeletonLoader } from './components/common/PageSkeletonLoader';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 
 // Public Pages (Code-split with dynamic imports)
 const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
@@ -31,6 +32,7 @@ const FieldManagementPage = lazy(() => import('./pages/FieldManagementPage').the
 const AddFieldPage = lazy(() => import('./pages/AddFieldPage').then(m => ({ default: m.AddFieldPage })));
 const FieldDetailsPage = lazy(() => import('./pages/FieldDetailsPage').then(m => ({ default: m.FieldDetailsPage })));
 const EditFieldPage = lazy(() => import('./pages/EditFieldPage').then(m => ({ default: m.EditFieldPage })));
+const DiseaseDetectionDetailsPage = lazy(() => import('./pages/DiseaseDetectionDetailsPage').then(m => ({ default: m.DiseaseDetectionDetailsPage })));
 const FarmerDirectoryPage = lazy(() => import('./pages/FarmerDirectoryPage').then(m => ({ default: m.FarmerDirectoryPage })));
 const FarmerProfilePage = lazy(() => import('./pages/FarmerProfilePage').then(m => ({ default: m.FarmerProfilePage })));
 const JobListPage = lazy(() => import('./pages/JobListPage').then(m => ({ default: m.JobListPage })));
@@ -64,6 +66,10 @@ const IrrigationHistoryPage = lazy(() => import('./pages/IrrigationHistoryPage')
 const ActivityDashboardPage = lazy(() => import('./pages/ActivityDashboardPage').then(m => ({ default: m.ActivityDashboardPage })));
 const FullHistoryPage = lazy(() => import('./pages/FullHistoryPage').then(m => ({ default: m.FullHistoryPage })));
 const ActivityDetailsPage = lazy(() => import('./pages/ActivityDetailsPage').then(m => ({ default: m.ActivityDetailsPage })));
+const FieldDashboardOverviewPage = lazy(() => import('./pages/FieldDashboardOverviewPage').then(m => ({ default: m.FieldDashboardOverviewPage })));
+const EvaluationHistoryPage = lazy(() => import('./pages/EvaluationHistoryPage').then(m => ({ default: m.EvaluationHistoryPage })));
+const FieldDiagnosticsPage = lazy(() => import('./pages/FieldDiagnosticsPage').then(m => ({ default: m.FieldDiagnosticsPage })));
+const FieldActivityLogPage = lazy(() => import('./pages/FieldActivityLogPage').then(m => ({ default: m.FieldActivityLogPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
 const AccountSecurityPage = lazy(() => import('./pages/AccountSecurityPage').then(m => ({ default: m.AccountSecurityPage })));
 const NotificationSettingsPage = lazy(() => import('./pages/NotificationSettingsPage').then(m => ({ default: m.NotificationSettingsPage })));
@@ -76,6 +82,11 @@ const FarmerAssignmentsPage = lazy(() => import('./pages/FarmerAssignmentsPage')
 const FarmerPaymentsPage = lazy(() => import('./pages/FarmerPaymentsPage').then(m => ({ default: m.FarmerPaymentsPage })));
 const FarmerReviewsPage = lazy(() => import('./pages/FarmerReviewsPage').then(m => ({ default: m.FarmerReviewsPage })));
 const MyApplicationsPage = lazy(() => import('./pages/MyApplicationsPage').then(m => ({ default: m.MyApplicationsPage })));
+const AssetSupplyCatalogPage = lazy(() => import('./pages/AssetSupplyCatalogPage').then(m => ({ default: m.AssetSupplyCatalogPage })));
+const AssetOrdersPage = lazy(() => import('./pages/AssetOrdersPage').then(m => ({ default: m.AssetOrdersPage })));
+const OwnerAssetRequestsPage = lazy(() => import('./pages/OwnerAssetRequestsPage').then(m => ({ default: m.OwnerAssetRequestsPage })));
+const FieldCostsPage = lazy(() => import('./pages/FieldCostsPage').then(m => ({ default: m.FieldCostsPage })));
+const AnnualFarmAuditPage = lazy(() => import('./pages/AnnualFarmAuditPage').then(m => ({ default: m.AnnualFarmAuditPage })));
 
 export function App() {
   return (
@@ -85,7 +96,8 @@ export function App() {
           <FarmProvider>
             <Router>
           <RouteTransitionLoader />
-          <Suspense fallback={<PageSkeletonLoader />}>
+          <AppErrorBoundary>
+            <Suspense fallback={<PageSkeletonLoader />}>
             <Routes>
               {/* Landing Page (dedicated full-bleed layout) */}
               <Route path="/" element={<LandingPage />} />
@@ -119,7 +131,18 @@ export function App() {
                 <Route path="fields" element={<FieldManagementPage />} />
                 <Route path="fields/new" element={<AddFieldPage />} />
                 <Route path="fields/:fieldId" element={<FieldDetailsPage />} />
+                <Route path="fields/:fieldId/overview" element={<FieldDashboardOverviewPage />} />
                 <Route path="fields/:fieldId/edit" element={<EditFieldPage />} />
+                <Route path="fields/:fieldId/disease-detections/:detectionId" element={<DiseaseDetectionDetailsPage />} />
+                <Route path="fields/:fieldId/evaluation-history" element={<EvaluationHistoryPage />} />
+                <Route path="fields/:fieldId/field-diagnostics" element={<FieldDiagnosticsPage />} />
+                <Route path="fields/:fieldId/field-activity-log" element={<FieldActivityLogPage />} />
+                <Route path="fields/:fieldId/asset-supply" element={<AssetSupplyCatalogPage />} />
+                <Route path="fields/:fieldId/asset-orders" element={<AssetOrdersPage />} />
+                <Route path="fields/:fieldId/costs" element={<FieldCostsPage />} />
+                <Route path="asset-requests" element={<OwnerAssetRequestsPage />} />
+                <Route path="annual-audit" element={<AnnualFarmAuditPage />} />
+                <Route path="farms/:farmId/annual-audit" element={<AnnualFarmAuditPage />} />
                 
                 <Route path="farmers" element={<FarmerDirectoryPage />} />
                 <Route path="farmers/:farmerId" element={<FarmerProfilePage />} />
@@ -181,10 +204,25 @@ export function App() {
                 <Route path="dashboard" element={<FarmerDashboardPage />} />
                 <Route path="fields" element={<FarmerFieldsPage />} />
                 <Route path="fields/:fieldId" element={<FarmerFieldDetailsPage />} />
+                <Route path="fields/:fieldId/overview" element={<FieldDashboardOverviewPage />} />
+                <Route path="fields/:fieldId/disease-detections/:detectionId" element={<DiseaseDetectionDetailsPage />} />
+                <Route path="fields/:fieldId/evaluation-history" element={<EvaluationHistoryPage />} />
+                <Route path="fields/:fieldId/field-diagnostics" element={<FieldDiagnosticsPage />} />
+                <Route path="fields/:fieldId/field-activity-log" element={<FieldActivityLogPage />} />
+                <Route path="fields/:fieldId/asset-supply" element={<AssetSupplyCatalogPage />} />
+                <Route path="fields/:fieldId/asset-orders" element={<AssetOrdersPage />} />
+                <Route path="fields/:fieldId/costs" element={<FieldCostsPage />} />
+                <Route path="asset-requests" element={<OwnerAssetRequestsPage />} />
+                <Route path="annual-audit" element={<AnnualFarmAuditPage />} />
+                <Route path="farms/:farmId/annual-audit" element={<AnnualFarmAuditPage />} />
                 <Route path="assignments" element={<FarmerAssignmentsPage />} />
                 <Route path="payments" element={<FarmerPaymentsPage />} />
                 <Route path="reviews" element={<FarmerReviewsPage />} />
                 <Route path="applications" element={<MyApplicationsPage />} />
+                <Route path="fields/:fieldId/asset-supply" element={<AssetSupplyCatalogPage />} />
+                <Route path="fields/:fieldId/asset-orders" element={<AssetOrdersPage />} />
+                <Route path="fields/:fieldId/costs" element={<FieldCostsPage />} />
+                <Route path="annual-audit" element={<AnnualFarmAuditPage />} />
                 <Route path="profile" element={<ProfilePage />} />
               </Route>
 
@@ -192,7 +230,8 @@ export function App() {
               <Route path="/404" element={<NotFoundPage />} />
               <Route path="*" element={<Navigate to="/404" replace />} />
             </Routes>
-          </Suspense>
+            </Suspense>
+          </AppErrorBoundary>
         </Router>
       </FarmProvider>
     </AuthProvider>

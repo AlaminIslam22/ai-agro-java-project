@@ -80,6 +80,7 @@ class JobServiceTest {
         testFarm.setStatus(FarmStatus.ACTIVE);
 
         when(farmRepository.findById(FARM_ID)).thenReturn(Optional.of(testFarm));
+        when(farmRepository.findByIds(anyList())).thenReturn(List.of(testFarm));
 
         FarmMembership ownerMembership = new FarmMembership("mbr_1", FARM_ID, OWNER_UID, FarmRole.OWNER, MembershipStatus.ACTIVE);
         FarmMembership managerMembership = new FarmMembership("mbr_2", FARM_ID, MANAGER_UID, FarmRole.MANAGER, MembershipStatus.ACTIVE);

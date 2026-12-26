@@ -80,3 +80,43 @@ All endpoints below are under `/api/v1/farms/{farmId}/fields/{fieldId}/monitorin
 | `GET /history?cursor=&size=&eventType=&fromEpochMs=&toEpochMs=` / `GET /history/{activityId}` | — | Field-scoped filtered activity pages and detail. |
 
 Responses are wrapped in the existing `ApiResponse`; pages include `items`, `nextCursor`, `hasNext`, and `pageSize`. Validation errors return 400, authorization errors 403, unknown resources 404, persistence/storage failures 5xx. The API has no independent rate limiter. Disease service errors do not produce predictions; missing model is a persisted explicit unavailable status. `ai model/README.md` defines model upload/registration and input contract.
+
+# Permanent Field History & Disease Detection Endpoints
+
+Base path: `/api/v1/farms/{farmId}/fields/{fieldId}` (same Firebase Bearer authentication and server-side farm membership / active field assignment checks; `(farmId, fieldId)` and `(farmId, fieldId, recordId)` ownership verified on every call; internal `storageKey` / `imageStorageKey` stripped from JSON payloads):
+
+| Method and path | Request / Query | Behavior |
+|---|---|---|
+| `GET /uploads` | `cursor`, `size`, `destination`, `dataType`, `fromEpochMs`, `toEpochMs` | Returns newest-first paginated permanent upload history records for this field. |
+| `GET /uploads/{recordId}` | — | Returns full upload history record details and linked metadata for this field. |
+| `GET /uploads/{recordId}/content` | — | Streams original uploaded file bytes from private storage when the upload record has a file (`hasFile=true`). |
+| `GET /disease-detections` | `cursor`, `size`, `fromEpochMs`, `toEpochMs` | Returns newest-first paginated disease detection history records for this field (alias/extension of `monitoring/disease-analyses` with date filtering and sanitized fields). |
+| `GET /disease-detections/{detectionId}` | — | Returns complete historical detection details including AI output, linked research info, and English + Bangla recommendations without regenerating history. |
+| `GET /disease-detections/{detectionId}/image` | — | Streams the permanent uploaded crop leaf image from private storage using the saved `imageStorageKey`. |
+
+Existing `POST /monitoring/telemetry/batch` and `POST /monitoring/images` accept optional `Idempotency-Key` header and `destination` query parameter so retries never duplicate `field_upload_history` records and failed submissions never create `COMPLETED` records.
+
+## Milestone 9 Automatic IoT Field APIs
+
+All field management routes below require a Firebase user token and server-side farm authorization. Device telemetry uses a separate credential path.
+
+| Method and path | Request / behavior |
+|---|---|
+| `POST /api/v1/farms/{farmId}/fields/automatic-iot` | Same validated `CreateFieldRequest` as regular creation. Reserves a non-authenticating `PENDING` device, creates `source: AUTOMATIC_IOT`, then activates the registration. Returns `{field, provisioning}` with device ID, 256-bit secret, endpoint and 20-second interval. Failed requests cancel the pending reservation; abandoned pending reservations may be reclaimed after five minutes. |
+| `GET /api/v1/farms/{farmId}/fields/{fieldId}/iot-device` | Active farm member reads sanitized registration, connection (`REGISTERED`, `CONNECTED`, `STALE`, `DISCONNECTED`) and recovery (`RECOVERY_REQUIRED`) status, last seen and sensor health. No secret/hash is returned. |
+| `POST /api/v1/farms/{farmId}/fields/{fieldId}/iot-device/replace` | Farm owner replaces/re-provisions the device, including recovery from incomplete registration. Previous credential is revoked; the new secret appears once in the response. |
+| `DELETE /api/v1/farms/{farmId}/fields/{fieldId}/iot-device` | Farm owner revokes the bound device. |
+| `POST /api/v1/iot/telemetry` | Device credential in `Authorization: Device <deviceId>.<secret>`. JSON contains only `sampleId`, `observedAt`, and `soilMoisturePercent`. No farm or field IDs are accepted. Backend resolves the active device binding, validates its active `AUTOMATIC_IOT` field, then persists one soil-moisture reading through the existing `SoilTelemetryService`. |
+
+The endpoint is permit-listed at the HTTP security layer only so the device header can reach its dedicated verifier; it does not accept anonymous telemetry. Unrecognized, pending, revoked, mismatched, invalid, out-of-range, future-dated, or inactive-field samples are rejected. Each measurement event ID incorporates the registered device and sample ID. Status is `CONNECTED` at <=90 seconds, `STALE` at <=5 minutes, otherwise `DISCONNECTED`; a registered device with no received sample is `REGISTERED`.
+
+### IoT sample request
+```json
+{
+  "sampleId": "chip-epoch-random-sequence",
+  "observedAt": "2026-12-15T12:00:00Z",
+  "soilMoisturePercent": 42.5
+}
+```
+
+The ESP32 firmware currently samples only the FC-28 soil probe; DHT11 is disabled. Invalid ADC/calibration values are skipped instead of sent as fabricated or null readings. Samples use the existing idempotent event ID and normal telemetry history. Soil moisture alone does not satisfy current tabular AI's eight-input contract, so ingestion does not fabricate missing values or claim an automatic AI prediction.

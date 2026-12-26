@@ -278,6 +278,75 @@ Root causes identified and fixed:
   - [x] Task 4.8: Author [docs/reports/OWNER_DASHBOARD_AI_DECISION_INTEGRATION_REPORT.md](docs/reports/OWNER_DASHBOARD_AI_DECISION_INTEGRATION_REPORT.md) with verdict `PASS — OWNER DASHBOARD AI DECISIONS FULLY VERIFIED`.
   - [x] Task 4.9: Owner Dashboard AI Decision Live Browser Verification on live Cloud Firestore (`agroai-dev`). Verified complete end-to-end workflow: Farmer submits 8 agronomic telemetry readings -> Async AI analysis runs -> Persists in Firestore -> Farmer UI renders analysis card -> Owner Dashboard renders identical analysisId, predictions, and status -> Hard page reloads preserve state without regressions. See [docs/reports/OWNER_DASHBOARD_AI_DECISION_LIVE_VERIFICATION_REPORT.md](docs/reports/OWNER_DASHBOARD_AI_DECISION_LIVE_VERIFICATION_REPORT.md).
 
+## Permanent Field Data & Disease Detection History
+**Visual Reference:** `agroai_field_history_dashboard_ui.jpg`
+**Status:** COMPLETE / LOCAL TESTS VERIFIED
+
+### Task Breakdown
+1. **Audit & Planning:**
+   - [x] Inspect upload, disease detection, research/bilingual advice, R2 storage, Firestore repos, field ownership, and Farmer/Owner dashboards.
+   - [x] Update `PRD.md`, `RULES.md`, `ARCHITECTURE_DECISIONS.md`, `FIRESTORE_SCHEMA.md`, `API_DOCUMENTATION.md`, and `TASKS.md`.
+2. **Backend Permanent History & APIs:**
+   - [x] Add `field_upload_history` collection support in `FirestoreFieldMonitoringRepository`, `firestore.rules`, and `firestore.indexes.json`.
+   - [x] Implement `FieldUploadHistoryService` + integrate idempotent record creation in `SoilTelemetryService` and `CropImageService` (plus `StorageKeyValidator.generateKey(NAMESPACE_CROP_IMAGES, ...)` canonical key resolution).
+   - [x] Enrich `DiseaseAnalysisService` & `DiseaseResearchService` with `fieldName`, `cropType`, `originalFilename`, `uploaderRole`, `PARTIALLY_COMPLETED` lifecycle safety, and persisted structured English/Bangla recommendation fields.
+   - [x] Expose field-scoped `/api/v1/farms/{farmId}/fields/{fieldId}/uploads*` and `/disease-detections*` endpoints via `FieldHistoryController` and strip internal storage keys from HTTP responses.
+3. **Frontend Field History Dashboard & Details Views:**
+   - [x] Extend `monitoringService.ts` and `i18n/translations.ts` with field upload history & disease detection endpoints and bilingual strings.
+   - [x] Implement 3-tab `FieldHistoryDashboard` (`Field Data`, `Disease Detection`, `Research & Advice`) matching `agroai_field_history_dashboard_ui.jpg` with real metrics, date filters, pagination, record detail modal, image thumbnails, and bilingual summary card.
+   - [x] Integrate `FieldHistoryDashboard` into both Farmer (`FarmerFieldDetailsPage.tsx`) and Owner (`FieldDetailsPage.tsx`) Field Dashboards with multi-field switcher and stale-request protection.
+   - [x] Implement dedicated `DiseaseDetectionDetailsPage.tsx` (original image, AI analysis, research info, separate English & Bangla recommendation panels) wired for both Owner (`/dashboard/fields/:fieldId/disease-detections/:detectionId`) and Farmer (`/farmer/fields/:fieldId/disease-detections/:detectionId`) routes, plus link existing `/dashboard/ai/results/:id` and `AnalysisHistoryPage`.
+4. **Testing & Verification:**
+   - [x] Backend unit & MockMvc tests covering upload history permanence, failed-upload guard, idempotent retry, disease+research resilience, field isolation, Farmer/Owner/unauthorized access, pagination/date filtering, and storage-key sanitization (`FieldUploadHistoryServiceTest`, `FieldHistoryControllerIntegrationTest`).
+   - [x] Frontend Vitest unit/component tests covering Field Data History, Disease Detection History, field switching, EN/BN localization, empty/loading/error helpers, and service endpoints (`fieldHistoryHelpers.test.ts`, `monitoringService.test.ts`, `FieldHistoryDashboard.test.tsx`).
+   - [x] Full test suites (375/375 active backend tests + 157/157 frontend tests) + production frontend build (`pnpm run build`) pass.
+
+### Acceptance Criteria
+- Every successful "Upload Agricultural Field Data" or field image upload saves a permanent `field_upload_history` record; failed uploads and retries do not create false/duplicate records.
+- Every disease detection saves image ref, crop, disease/healthy status, confidence, research info, and English/Bangla recommendations linked to the exact farm and canonical field.
+- Both Farmer and Owner view field-isolated history, thumbnails, bilingual advice, and full detection details from Field Dashboard without exposing internal R2 URLs/keys.
+
+## Milestone 9 — Automatic IoT Field
+**Plan:** [docs/reports/AUTOMATIC_IOT_FIELD_MILESTONE_PLAN.md](docs/reports/AUTOMATIC_IOT_FIELD_MILESTONE_PLAN.md)  
+**Status:** IN PROGRESS (owner authorized 2026-12-15). This is an independent milestone. Milestone 6 acceptance remains OPEN and unchanged.
+
+### Dependency boundaries
+- Reuses accepted Milestones 3–5 farm/field identity, membership and authorization.
+- Reuses Milestone 6 telemetry, history and dashboard services; no duplicate telemetry/AI pipeline.
+- Does not mark Milestone 6 accepted/completed or modify its acceptance criteria.
+- AI inference is conditional on real evidence meeting the existing model input schema. V1's DHT11 + FC-28 readings alone do not meet the existing eight-feature tabular contract.
+
+### Phase 9A — Audit and contracts
+- [x] Audit field creation, telemetry, authorization, Firestore Rules/schema, AI input requirements, and dashboard sources.
+- [x] Document architecture, risks, dependencies, phases, and acceptance criteria.
+- [x] Complete repository/schema/Rules/index audit and Firestore Rules emulator verification (30/30). Physical hardware verification is not available.
+
+### Phase 9B — Backend and Firestore device domain
+- [x] Add source-aware IoT field creation while preserving regular field API behavior.
+- [x] Add unique per-field registration, one-time secret retrieval, hash-only persistence, replacement and revocation.
+- [x] Add independent authenticated device ingestion resolving field association server-side.
+- [x] Reuse existing validation, telemetry persistence/history, idempotency and activity; reject duplicate/revoked/invalid/cross-field samples.
+- [x] Add security, unit, API and Firestore Rules emulator regression tests (30/30 Rules tests pass; Firestore device reservation/activation/cancel/replace/revoke integration 1/1 passes).
+
+### Phase 9C — Frontend
+- [x] Add Automatic IoT alongside Regular Field creation.
+- [x] Add IoT Device & Component Connection view with registration/connectivity/staleness and real sensor readings.
+- [x] Hide manual agricultural upload only on IoT fields; preserve regular field behavior.
+- [x] Add workflow, status and source-rule regression tests.
+- [x] Expose firmware transport selection in provisioning; keep HTTP restricted to RFC1918 IPv4:8080 and production HTTPS/Root CA validation mandatory. Verify both generated download modes with unit and real-browser download-flow tests.
+
+### Phase 9D — ESP32 firmware
+- [x] Implement `iot/esp32-agroai-v1/` for ESP32 DevKit, DHT11 GPIO4, FC-28 AO GPIO34.
+- [x] Add verified HTTPS, provisioning, configurable 20-second cadence, validation/calibration, retry/reconnect and serial diagnostics.
+- [x] Add explicit `LOCAL_DEVELOPMENT` HTTP mode restricted to private IPv4:8080; retain production HTTPS and Root CA validation. Add mode-specific WiFi client selection and a local security warning.
+- [x] PlatformIO builds for `esp32dev` and `esp32dev-local` pass. Latest builds: production RAM 43,600/327,680 bytes and flash 728,577/1,310,720 bytes; local RAM 43,600/327,680 bytes and flash 728,609/1,310,720 bytes. Physical hardware verification NOT TESTED.
+
+### Phase 9E — Integration and closeout
+- [x] Validate AI mapping against actual available model/schema; no inference is triggered from incomplete V1 sensor inputs.
+- [x] Run backend/frontend regression suites (Maven test command exit 0; frontend 182/182; production build pass), Firestore Rules emulator (30/30), and firmware build (pass).
+- [x] Update API, schema, security, operations docs and MEMORY with verified results.
+- [x] Publish local implementation report with commit hashes, verification results and hardware-dependent checks. Milestone remains IN_PROGRESS pending physical hardware verification.
+
 ## Work policy
 Do not mark an item `VERIFIED` without test evidence. Do not begin a later milestone without approval.
 

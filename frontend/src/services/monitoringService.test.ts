@@ -5,12 +5,23 @@ import { monitoringService, validateCropImageFile } from './monitoringService';
 vi.mock('./apiClient', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 describe('monitoringService', () => {
+  it('loads dashboard-only simulated values through their separate field-scoped endpoint', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { success: true, data: { source: 'SIMULATED' } } });
+    await monitoringService.demoTelemetry('farm-1', 'field-1');
+
+    expect(apiClient.get).toHaveBeenCalledWith(
+      '/farms/farm-1/fields/field-1/monitoring/demo-telemetry',
+      { signal: undefined }
+    );
+  });
   beforeEach(() => vi.clearAllMocks());
 
   it('uses encoded farm and field path segments for telemetry reads', async () => {
-    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { success: true, data: [] } });
-    await monitoringService.telemetry('farm / one', 'field #2');
+    const persistedSoilReading = { measurementType: 'SOIL_MOISTURE', rawValue: 42.5, unit: '%' };
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { success: true, data: [persistedSoilReading] } });
+    const response = await monitoringService.telemetry('farm / one', 'field #2');
     expect(apiClient.get).toHaveBeenCalledWith('/farms/farm%20%2F%20one/fields/field%20%232/monitoring/telemetry/latest');
+    expect(response.data).toEqual([persistedSoilReading]);
   });
 
   it('uploads a selected image as multipart form data', async () => {
@@ -149,5 +160,71 @@ describe('monitoringService', () => {
   it('rejects files over the upload size limit', () => {
     const oversized = new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' });
     expect(validateCropImageFile(oversized)).toContain('8 MiB');
+  });
+
+  it('queries field-isolated uploads history with destination, date filters, and abort signal', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({
+      data: { success: true, data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } },
+    });
+    const controller = new AbortController();
+    await monitoringService.fieldUploads('farm-1', 'farm-1--f1', {
+      cursor: 'c1',
+      size: 10,
+      destination: 'AI Analysis',
+      fromEpochMs: 1000,
+      toEpochMs: 2000,
+      signal: controller.signal,
+    });
+    expect(apiClient.get).toHaveBeenCalledWith('/farms/farm-1/fields/farm-1--f1/uploads', {
+      params: {
+        cursor: 'c1',
+        size: 10,
+        destination: 'AI Analysis',
+        dataType: undefined,
+        fromEpochMs: 1000,
+        toEpochMs: 2000,
+      },
+      signal: controller.signal,
+    });
+  });
+
+  it('queries field disease detections, details, and generates authorized image endpoints', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({
+      data: { success: true, data: { items: [{ analysisId: 'an-1' }], nextCursor: null, hasNext: false, pageSize: 15 } },
+    });
+    const page = await monitoringService.fieldDiseaseDetections('farm-1', 'field-1', { fromEpochMs: 500 });
+    expect(page.data?.items).toHaveLength(1);
+    expect(apiClient.get).toHaveBeenCalledWith('/farms/farm-1/fields/field-1/disease-detections', {
+      params: { cursor: undefined, size: 15, fromEpochMs: 500, toEpochMs: undefined },
+      signal: undefined,
+    });
+    expect(monitoringService.fieldDiseaseDetectionImageEndpoint('farm-1', 'field-1', 'an-1')).toBe(
+      '/farms/farm-1/fields/field-1/disease-detections/an-1/image'
+    );
+    expect(monitoringService.fieldUploadContentEndpoint('farm-1', 'field-1', 'rec-1')).toBe(
+      '/farms/farm-1/fields/field-1/uploads/rec-1/content'
+    );
+  });
+
+  it('forwards Idempotency-Key and destination for telemetry batch and disease analyses', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { success: true, data: {} } });
+    await monitoringService.submitTelemetryBatch(
+      'farm-1',
+      'field-1',
+      [{ measurementType: 'NITROGEN', value: 80 }],
+      { destination: 'AI Analysis', idempotencyKey: 'batch-123' }
+    );
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/farms/farm-1/fields/field-1/monitoring/telemetry/batch',
+      { readings: [{ measurementType: 'NITROGEN', value: 80 }] },
+      { params: { destination: 'AI Analysis' }, headers: { 'Idempotency-Key': 'batch-123' } }
+    );
+
+    await monitoringService.analyzeDisease('farm-1', 'field-1', 'img-1', 'dis-123');
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/farms/farm-1/fields/field-1/monitoring/disease-analyses',
+      null,
+      { params: { imageId: 'img-1' }, headers: { 'Idempotency-Key': 'dis-123' }, timeout: 35000 }
+    );
   });
 });

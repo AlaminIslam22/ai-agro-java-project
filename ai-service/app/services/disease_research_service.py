@@ -1,9 +1,15 @@
+import concurrent.futures
+import logging
 import re
 import threading
 import urllib.parse
 import urllib.robotparser
 from datetime import datetime, timezone
 from typing import Any
+
+import httpx
+
+logger = logging.getLogger(__name__)
 
 from app.schemas.research import (
     BengaliResearchReport,
@@ -108,9 +114,11 @@ def _robots_allows(url: str, user_agent: str = "AgroAIResearchBot") -> bool:
     try:
         parsed = urllib.parse.urlparse(url)
         robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+        resp = httpx.get(robots_url, timeout=3.0, follow_redirects=True)
+        if resp.status_code >= 400:
+            return False
         rp = urllib.robotparser.RobotFileParser()
-        rp.set_url(robots_url)
-        rp.read()
+        rp.parse(resp.text.splitlines())
         return rp.can_fetch(user_agent, url)
     except Exception:
         # Fail-safe: if robots.txt cannot be fetched/parsed, skip deep page scraping and rely on snippet only.
@@ -132,17 +140,46 @@ def _build_chrome_driver() -> tuple[Any, str, str]:
 
     driver = webdriver.Chrome(options=opts)
     driver.set_page_load_timeout(_PAGE_LOAD_TIMEOUT_SEC)
+    # Cap script execution so runaway JS cannot block the thread indefinitely.
+    driver.set_script_timeout(_EXPLICIT_WAIT_SEC + 2)
     browser_ver = driver.capabilities.get("browserVersion", "chrome")
     return driver, f"selenium@{selenium.__version__}", f"chrome@{browser_ver}"
 
 
-def _run_selenium_google_search(queries: list[str], max_results: int) -> tuple[str, list[ResearchSource], str | None, str | None, str | None]:
+def _quit_driver_safe(driver: Any, timeout_sec: float = 5.0) -> None:
+    """
+    Calls driver.quit() on a daemon thread so it cannot block the caller.
+    The browser process will be reaped by the OS even if driver.quit() hangs.
+    """
+    import threading
+
+    def _quit() -> None:
+        try:
+            driver.quit()
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_quit, daemon=True, name="selenium-quit")
+    t.start()
+    t.join(timeout=timeout_sec)
+    # If t is still alive the driver.quit() hung; the daemon thread will be
+    # abandoned and the browser process will be cleaned up by the OS.
+
+
+def _run_selenium_google_search(
+    queries: list[str],
+    max_results: int,
+    cancel_event: threading.Event | None = None,
+) -> tuple[str, list[ResearchSource], str | None, str | None, str | None]:
     """
     Executes bounded headless Chrome Google Search via Selenium WebDriver.
     Returns (status, sources, error_code, selenium_version, browser_info).
     """
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
+
+    if cancel_event is not None and cancel_event.is_set():
+        return "FAILED", [], "RESEARCH_CANCELLED", None, None
 
     if not _BROWSER_SEMAPHORE.acquire(timeout=20):
         return "FAILED", [], "BROWSER_BUSY", None, None
@@ -151,10 +188,14 @@ def _run_selenium_google_search(queries: list[str], max_results: int) -> tuple[s
     sel_ver = None
     browser_info = None
     try:
+        if cancel_event is not None and cancel_event.is_set():
+            return "FAILED", [], "RESEARCH_CANCELLED", None, None
         driver, sel_ver, browser_info = _build_chrome_driver()
         collected: dict[str, ResearchSource] = {}
 
         for query in queries[:2]:
+            if cancel_event is not None and cancel_event.is_set():
+                return "FAILED", [], "RESEARCH_CANCELLED", sel_ver, browser_info
             encoded_q = urllib.parse.quote_plus(query)
             driver.get(f"https://www.google.com/search?q={encoded_q}&hl=en&num=8")
             WebDriverWait(driver, _EXPLICIT_WAIT_SEC).until(
@@ -217,6 +258,8 @@ def _run_selenium_google_search(queries: list[str], max_results: int) -> tuple[s
         # Open up to _MAX_EXTRACT_PAGES permitted pages respecting robots.txt
         extracted_count = 0
         for src in sorted_sources:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             if extracted_count >= _MAX_EXTRACT_PAGES:
                 break
             if not _robots_allows(src.url):
@@ -239,10 +282,7 @@ def _run_selenium_google_search(queries: list[str], max_results: int) -> tuple[s
         return "FAILED", [], f"SELENIUM_ERROR:{type(exc).__name__}", sel_ver, browser_info
     finally:
         if driver is not None:
-            try:
-                driver.quit()
-            except Exception:
-                pass
+            _quit_driver_safe(driver)
         _BROWSER_SEMAPHORE.release()
 
 
@@ -446,7 +486,12 @@ def _compute_evidence_quality(papers: list[Any], sources: list[ResearchSource]) 
     return "INSUFFICIENT"
 
 
-def _run_web_search_track(queries: list[str], max_results: int) -> dict[str, Any]:
+def _run_web_search_track(
+    queries: list[str],
+    max_results: int,
+    cancel_event: threading.Event | None = None,
+    tavily_timeout_sec: float | None = None,
+) -> dict[str, Any]:
     from app.services.tavily_search_provider import TavilySearchProvider
 
     attempted: list[str] = ["google_selenium"]
@@ -454,7 +499,25 @@ def _run_web_search_track(queries: list[str], max_results: int) -> dict[str, Any
     failed: list[str] = []
     failure_reasons: dict[str, str] = {}
 
-    status, raw_sources, err_code, sel_ver, browser_info = _run_selenium_google_search(queries, max_results)
+    if cancel_event is not None and cancel_event.is_set():
+        return {
+            "sources": [],
+            "raw_count": 0,
+            "attempted": attempted,
+            "succeeded": succeeded,
+            "failed": ["google_selenium"],
+            "failure_reasons": {"google_selenium": "cancelled"},
+            "successful_provider": None,
+            "fallback_used": False,
+            "fallback_reason": "RESEARCH_CANCELLED",
+            "selenium_status": "CANCELLED",
+            "sel_ver": None,
+            "browser_info": None,
+        }
+
+    status, raw_sources, err_code, sel_ver, browser_info = _run_selenium_google_search(
+        queries, max_results, cancel_event=cancel_event
+    )
     validated_selenium = _validate_and_rank_sources(raw_sources, max_results) if status == "COMPLETED" else []
     if status == "COMPLETED" and validated_selenium:
         succeeded.append("google_selenium")
@@ -477,8 +540,24 @@ def _run_web_search_track(queries: list[str], max_results: int) -> dict[str, Any
     failed.append("google_selenium")
     failure_reasons["google_selenium"] = fallback_reason
 
+    if cancel_event is not None and cancel_event.is_set():
+        return {
+            "sources": [],
+            "raw_count": 0,
+            "attempted": attempted,
+            "succeeded": succeeded,
+            "failed": failed,
+            "failure_reasons": failure_reasons,
+            "successful_provider": None,
+            "fallback_used": False,
+            "fallback_reason": fallback_reason,
+            "selenium_status": status,
+            "sel_ver": sel_ver,
+            "browser_info": browser_info,
+        }
+
     attempted.append("tavily")
-    tavily_outcome = TavilySearchProvider().search(
+    tavily_outcome = TavilySearchProvider(timeout_sec=tavily_timeout_sec).search(
         queries,
         max_results=max_results,
         domain_classifier=classify_domain_tier,
@@ -521,7 +600,10 @@ def _run_web_search_track(queries: list[str], max_results: int) -> dict[str, Any
     }
 
 
-def run_disease_research(req: DiseaseResearchRequest) -> DiseaseResearchResponse:
+def run_disease_research(
+    req: DiseaseResearchRequest,
+    cancel_event: threading.Event | None = None,
+) -> DiseaseResearchResponse:
     import time as _time
     from concurrent.futures import ThreadPoolExecutor
 
@@ -614,14 +696,80 @@ def run_disease_research(req: DiseaseResearchRequest) -> DiseaseResearchResponse
     bd_outcome = BangladeshAgriProvider().get_references(crop)
     bamis_status = dict(bd_outcome.metadata.get("bamisStatus") or {})
 
-    with ThreadPoolExecutor(max_workers=max(2, min(4, settings.RESEARCH_MAX_WORKERS))) as pool:
-        web_fut = pool.submit(_run_web_search_track, queries, req.maxResults)
-        oa_fut = pool.submit(OpenAlexProvider().search, academic_query, per_provider_limit)
-        s2_fut = pool.submit(SemanticScholarProvider().search, academic_query, per_provider_limit)
+    local_cancel = cancel_event or threading.Event()
+    overall_deadline = _time.monotonic() + max(15.0, settings.RESEARCH_OVERALL_DEADLINE_SEC - 5.0)
+    track_deadline = max(10.0, overall_deadline - _time.monotonic() - 12.0)
 
-        web_res = web_fut.result()
-        oa_out = oa_fut.result()
-        s2_out = s2_fut.result()
+    def _remaining(cap: float = 15.0) -> float:
+        return max(0.5, min(cap, overall_deadline - _time.monotonic()))
+
+    provider_timeout = min(settings.RESEARCH_PROVIDER_TIMEOUT_SEC, _remaining(15.0))
+    tavily_timeout = min(settings.TAVILY_TIMEOUT_SEC, _remaining(12.0))
+
+    pool = ThreadPoolExecutor(max_workers=max(2, min(4, settings.RESEARCH_MAX_WORKERS)))
+    try:
+        web_fut = pool.submit(
+            _run_web_search_track,
+            queries,
+            req.maxResults,
+            cancel_event=local_cancel,
+            tavily_timeout_sec=tavily_timeout,
+        )
+        oa_fut = pool.submit(OpenAlexProvider(timeout_sec=provider_timeout).search, academic_query, per_provider_limit)
+        s2_fut = pool.submit(SemanticScholarProvider(timeout_sec=provider_timeout).search, academic_query, per_provider_limit)
+
+        try:
+            web_res = web_fut.result(timeout=max(5.0, track_deadline))
+        except concurrent.futures.TimeoutError:
+            local_cancel.set()
+            logger.warning("research_provider_timeout provider=web_track")
+            web_res = {
+                "sources": [],
+                "raw_count": 0,
+                "attempted": ["google_selenium"],
+                "succeeded": [],
+                "failed": ["google_selenium"],
+                "failure_reasons": {"google_selenium": "timeout"},
+                "successful_provider": None,
+                "fallback_used": False,
+                "fallback_reason": "SELENIUM_TIMEOUT",
+                "selenium_status": "TIMEOUT",
+                "sel_ver": None,
+                "browser_info": None,
+            }
+        except Exception as exc:
+            logger.warning("research_provider_error provider=web_track error=%s", exc)
+            web_res = {
+                "sources": [],
+                "raw_count": 0,
+                "attempted": ["google_selenium"],
+                "succeeded": [],
+                "failed": ["google_selenium"],
+                "failure_reasons": {"google_selenium": "error"},
+                "successful_provider": None,
+                "fallback_used": False,
+                "fallback_reason": "SELENIUM_FAILED",
+                "selenium_status": "FAILED",
+                "sel_ver": None,
+                "browser_info": None,
+            }
+
+        from types import SimpleNamespace
+
+        def _await_academic(fut: concurrent.futures.Future, provider_name: str):
+            try:
+                return fut.result(timeout=_remaining(max(5.0, track_deadline)))
+            except concurrent.futures.TimeoutError:
+                logger.warning("research_provider_timeout provider=%s", provider_name)
+                return SimpleNamespace(ok=False, provider=provider_name, reason="timeout", papers=[], sources=[])
+            except Exception as exc:
+                logger.warning("research_provider_error provider=%s error=%s", provider_name, exc)
+                return SimpleNamespace(ok=False, provider=provider_name, reason="error", papers=[], sources=[])
+
+        oa_out = _await_academic(oa_fut, "openalex")
+        s2_out = _await_academic(s2_fut, "semantic_scholar")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     providers_attempted: list[str] = list(web_res["attempted"]) + ["openalex", "semantic_scholar"]
     successful_providers: list[str] = list(web_res["succeeded"])
@@ -640,19 +788,31 @@ def run_disease_research(req: DiseaseResearchRequest) -> DiseaseResearchResponse
             failed_providers.append(acad_out.provider)
             failure_reasons[acad_out.provider] = acad_out.reason
 
-    # Crossref DOI metadata verification & enrichment on top 4 unique DOIs
+    # Crossref DOI metadata verification & enrichment on top 4 unique DOIs (bounded parallel execution)
     papers_with_doi = [p for p in raw_papers if p.doi][:4]
-    if papers_with_doi:
+    if papers_with_doi and not local_cancel.is_set() and _time.monotonic() < overall_deadline:
         providers_attempted.append("crossref")
-        crossref = CrossrefProvider()
+        crossref = CrossrefProvider(timeout_sec=min(settings.RESEARCH_PROVIDER_TIMEOUT_SEC, _remaining(14.0)))
         cr_any_ok = False
         cr_fail_reason: str | None = None
-        for p in papers_with_doi:
-            ok_cr, cr_reason = crossref.verify_and_enrich(p)
-            if ok_cr:
-                cr_any_ok = True
-            elif cr_fail_reason is None:
-                cr_fail_reason = cr_reason
+        cr_pool = ThreadPoolExecutor(max_workers=len(papers_with_doi))
+        try:
+            cr_futures = [cr_pool.submit(crossref.verify_and_enrich, p) for p in papers_with_doi]
+            for fut in cr_futures:
+                try:
+                    ok_cr, cr_reason = fut.result(timeout=_remaining(14.0))
+                    if ok_cr:
+                        cr_any_ok = True
+                    elif cr_fail_reason is None:
+                        cr_fail_reason = cr_reason
+                except concurrent.futures.TimeoutError:
+                    if cr_fail_reason is None:
+                        cr_fail_reason = "timeout"
+                except Exception:
+                    if cr_fail_reason is None:
+                        cr_fail_reason = "error"
+        finally:
+            cr_pool.shutdown(wait=False, cancel_futures=True)
         if cr_any_ok:
             successful_providers.append("crossref")
         else:

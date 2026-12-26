@@ -56,7 +56,7 @@ public class RecruitmentController {
             @PathVariable String farmId,
             @PathVariable String applicationId,
             @AuthenticationPrincipal FirebaseUserDetails userDetails) {
-        JobApplicationResponseDTO app = applicationService.getApplicationById(applicationId, userDetails);
+        JobApplicationResponseDTO app = applicationService.getApplicationByIdForFarm(farmId, applicationId, userDetails);
         return ResponseEntity.ok(ApiResponse.success(app, "Application details retrieved successfully"));
     }
 

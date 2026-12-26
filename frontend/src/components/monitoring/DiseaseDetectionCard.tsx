@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { MonitoringRecord } from '../../services/monitoringService';
 import { StatusBadge } from '../ui/StatusBadge';
-import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.jpg';
+import diseaseLeafImg from '../../assets/landing/disease-leaf-scan.webp';
 import {
   DISEASE_UI_LANG_KEY,
   DISEASE_UI_STRINGS,
@@ -113,11 +113,18 @@ export function parseConfidencePercent(record: MonitoringRecord | null | undefin
   return null;
 }
 
-function inferCropLabel(diseaseRaw: string | null | undefined, record: MonitoringRecord): string {
+function inferCropLabel(
+  diseaseRaw: string | null | undefined,
+  record: MonitoringRecord,
+  fieldCropType?: string | null
+): string {
+  if (record.cropType) return String(record.cropType);
   if (record.cropName) return String(record.cropName);
   const raw = String(diseaseRaw || '');
   const idx = raw.indexOf('_');
-  return idx > 0 ? raw.slice(0, idx) : 'Crop';
+  if (idx > 0) return raw.slice(0, idx);
+  if (fieldCropType) return String(fieldCropType);
+  return 'Crop';
 }
 
 interface EvidenceBlockListProps {
@@ -217,7 +224,7 @@ export const DiseaseDetectionCard: React.FC<DiseaseDetectionCardProps> = ({
   const analysisId = String(analysis.analysisId || analysis.id || '');
   const diseaseRaw = analysis.diseaseName || analysis.predictedClass;
   const diseaseName = diseaseRaw ? formatDiseaseLabel(String(diseaseRaw)) : null;
-  const cropLabel = inferCropLabel(diseaseRaw ? String(diseaseRaw) : null, analysis);
+  const cropLabel = inferCropLabel(diseaseRaw ? String(diseaseRaw) : null, analysis, fieldCropType);
   const confidencePct = parseConfidencePercent(analysis);
   const isHealthy = typeof analysis.isHealthy === 'boolean' ? analysis.isHealthy : null;
   const modelName = analysis.modelName ? String(analysis.modelName) : 'crop_disease_model';
@@ -912,7 +919,7 @@ export const DiseaseIntelligenceSummaryPanel: React.FC<DiseaseIntelligenceSummar
   const analysisId = String(analysis?.analysisId || analysis?.id || '');
   const diseaseRaw = analysis?.diseaseName || analysis?.predictedClass;
   const diseaseName = diseaseRaw ? formatDiseaseLabel(String(diseaseRaw)) : null;
-  const cropLabel = analysis ? inferCropLabel(diseaseRaw ? String(diseaseRaw) : null, analysis) : null;
+  const cropLabel = analysis ? inferCropLabel(diseaseRaw ? String(diseaseRaw) : null, analysis, fieldCropType) : null;
   const confidencePct = parseConfidencePercent(analysis);
   const researchSnapshot = (analysis?.researchReport as Record<string, unknown> | undefined) || undefined;
   const bengaliReport = (researchSnapshot?.bengaliReport as BengaliResearchReportItem | undefined) || undefined;

@@ -4,9 +4,11 @@ import com.agroai.config.FirebaseConfig;
 import com.agroai.exception.DatabaseUnavailableException;
 import com.agroai.model.CropType;
 import com.agroai.model.Field;
+import com.agroai.model.FieldSource;
 import com.agroai.model.FieldStatus;
 import com.agroai.model.IrrigationType;
 import com.agroai.model.SoilType;
+import com.agroai.util.ScopedTtlCache;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
@@ -18,6 +20,8 @@ import com.google.firebase.cloud.FirestoreClient;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Repository;
 
@@ -25,10 +29,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
@@ -45,8 +52,12 @@ public class FirestoreFieldRepository implements FieldRepository {
 
     private static final Logger log = LoggerFactory.getLogger(FirestoreFieldRepository.class);
 
+    private static final int BATCH_GET_CHUNK_SIZE = 100;
+    private static final long FIRESTORE_TIMEOUT_SECONDS = 15L;
+
     private final FirebaseConfig firebaseConfig;
     private final Environment environment;
+    private ScopedTtlCache<String, Field> fieldCache;
 
     private final Map<String, Field> memoryFields = new ConcurrentHashMap<>();
     private final Map<String, ReentrantLock> fieldLocks = new ConcurrentHashMap<>();
@@ -54,6 +65,11 @@ public class FirestoreFieldRepository implements FieldRepository {
     public FirestoreFieldRepository(FirebaseConfig firebaseConfig, Environment environment) {
         this.firebaseConfig = firebaseConfig;
         this.environment = environment;
+    }
+
+    @Autowired(required = false)
+    public void setFieldCache(@Qualifier("fieldCache") ScopedTtlCache<String, Field> fieldCache) {
+        this.fieldCache = fieldCache;
     }
 
     @PostConstruct
@@ -84,22 +100,115 @@ public class FirestoreFieldRepository implements FieldRepository {
             return Optional.empty();
         }
         checkConfiguredOrReady();
+        String cleanId = fieldId.trim();
+
+        if (fieldCache != null) {
+            Optional<Field> cached = fieldCache.get(cleanId);
+            if (cached.isPresent()) {
+                return cached;
+            }
+        }
 
         if (firebaseConfig.isInitialized()) {
             try {
                 Firestore db = FirestoreClient.getFirestore();
-                DocumentSnapshot doc = db.collection("fields").document(fieldId.trim()).get().get();
+                DocumentSnapshot doc = db.collection("fields").document(cleanId).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (doc.exists()) {
-                    return Optional.ofNullable(mapDocumentToField(doc));
+                    Field mapped = mapDocumentToField(doc);
+                    if (fieldCache != null && mapped != null) {
+                        fieldCache.put(cleanId, mapped);
+                    }
+                    return Optional.ofNullable(mapped);
                 }
                 return Optional.empty();
             } catch (Exception e) {
-                log.error("Live Firestore read failed for fields/{}: {}", fieldId, e.getMessage());
+                log.error("Live Firestore read failed for fields/{}: {}", cleanId, e.getMessage());
                 throw new DatabaseUnavailableException("Failed to read field from Firestore: " + e.getMessage(), e);
             }
         }
 
-        return Optional.ofNullable(memoryFields.get(fieldId.trim()));
+        Optional<Field> found = Optional.ofNullable(memoryFields.get(cleanId));
+        if (fieldCache != null) {
+            found.ifPresent(f -> fieldCache.put(cleanId, f));
+        }
+        return found;
+    }
+
+    @Override
+    public List<Field> findByIds(List<String> fieldIds) {
+        if (fieldIds == null || fieldIds.isEmpty()) {
+            return List.of();
+        }
+        checkConfiguredOrReady();
+
+        Set<String> uniqueIds = new LinkedHashSet<>();
+        for (String id : fieldIds) {
+            if (id != null && !id.trim().isEmpty()) {
+                uniqueIds.add(id.trim());
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, Field> resolved = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        for (String id : uniqueIds) {
+            if (fieldCache != null) {
+                Optional<Field> cached = fieldCache.get(id);
+                if (cached.isPresent()) {
+                    resolved.put(id, cached.get());
+                    continue;
+                }
+            }
+            missing.add(id);
+        }
+
+        if (!missing.isEmpty()) {
+            if (firebaseConfig.isInitialized()) {
+                try {
+                    Firestore db = FirestoreClient.getFirestore();
+                    for (int i = 0; i < missing.size(); i += BATCH_GET_CHUNK_SIZE) {
+                        List<String> chunk = missing.subList(i, Math.min(i + BATCH_GET_CHUNK_SIZE, missing.size()));
+                        DocumentReference[] refs = chunk.stream()
+                                .map(id -> db.collection("fields").document(id))
+                                .toArray(DocumentReference[]::new);
+                        List<DocumentSnapshot> snapshots = db.getAll(refs)
+                                .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                        for (DocumentSnapshot snap : snapshots) {
+                            if (snap != null && snap.exists()) {
+                                Field field = mapDocumentToField(snap);
+                                if (field != null) {
+                                    resolved.put(snap.getId(), field);
+                                    if (fieldCache != null) fieldCache.put(snap.getId(), field);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("Live Firestore batch read failed for {} fields: {}", missing.size(), e.getMessage());
+                    throw new DatabaseUnavailableException("Failed to batch read fields from Firestore: " + e.getMessage(), e);
+                }
+            } else {
+                for (String id : missing) {
+                    Field field = memoryFields.get(id);
+                    if (field != null) {
+                        resolved.put(id, field);
+                        if (fieldCache != null) fieldCache.put(id, field);
+                    }
+                }
+            }
+        }
+
+        List<Field> ordered = new ArrayList<>(resolved.size());
+        for (String id : uniqueIds) {
+            Field field = resolved.get(id);
+            if (field != null) {
+                ordered.add(field);
+            }
+        }
+        return ordered;
     }
 
     @Override
@@ -148,6 +257,7 @@ public class FirestoreFieldRepository implements FieldRepository {
                         transaction.set(ref, mapFieldToMap(field));
                         return null;
                     }).get();
+                    if (fieldCache != null) fieldCache.invalidate(fieldId);
                     return field;
                 } catch (Exception e) {
                     log.error("Live Firestore save failed for fields/{}: {}", fieldId, e.getMessage());
@@ -156,6 +266,7 @@ public class FirestoreFieldRepository implements FieldRepository {
             }
 
             memoryFields.put(fieldId, field);
+            if (fieldCache != null) fieldCache.invalidate(fieldId);
             return field;
         } finally {
             lock.unlock();
@@ -181,6 +292,7 @@ public class FirestoreFieldRepository implements FieldRepository {
         } else {
             memoryFields.put(fieldId, field);
         }
+        if (fieldCache != null) fieldCache.invalidate(fieldId);
     }
 
     @Override
@@ -247,6 +359,8 @@ public class FirestoreFieldRepository implements FieldRepository {
         f.setStatus(status != null ? FieldStatus.valueOf(status) : FieldStatus.ACTIVE);
 
         f.setNotes(doc.getString("notes"));
+        String source = doc.getString("source");
+        f.setSource(source == null ? FieldSource.REGULAR : FieldSource.valueOf(source));
 
         Long ver = doc.getLong("version");
         f.setVersion(ver != null ? ver.intValue() : 1);
@@ -275,6 +389,7 @@ public class FirestoreFieldRepository implements FieldRepository {
         map.put("areaHectares", f.getAreaHectares());
         map.put("status", f.getStatus() != null ? f.getStatus().name() : "ACTIVE");
         map.put("notes", f.getNotes());
+        map.put("source", f.getSource().name());
         map.put("version", f.getVersion());
         map.put("createdAt", f.getCreatedAt() != null ? Timestamp.ofTimeSecondsAndNanos(f.getCreatedAt().getEpochSecond(), f.getCreatedAt().getNano()) : Timestamp.now());
         map.put("updatedAt", f.getUpdatedAt() != null ? Timestamp.ofTimeSecondsAndNanos(f.getUpdatedAt().getEpochSecond(), f.getUpdatedAt().getNano()) : Timestamp.now());

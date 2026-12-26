@@ -15,6 +15,14 @@ Farm owners may manage fields, workers, recruitment, crop observations, soil rea
 - Record crop images, soil telemetry, AI analyses, irrigation plans, payments, reviews, and activity history.
 - Provide an extensible architecture suitable for a university OOP Lab project.
 
+## Automatic IoT Field (Milestone 9)
+
+Farm owners can create either a Regular Field, which retains the existing manual agricultural data workflow, or an Automatic IoT Field connected to one ESP32 device in V1. The current firmware reads FC-28 analog soil moisture only; DHT11 is optional and disabled. The backend issues unique field-bound device credentials, accepts independently authenticated readings, and stores them using existing field-scoped telemetry and history services. Owners can view connection health, wiring, readings and history, and revoke or replace the device.
+
+The device reports a soil-moisture reading every 20 seconds over certificate-validated HTTPS in production; explicitly selected local-development mode permits private-LAN HTTP under the existing security restrictions. The firmware skips invalid soil ADC/calibration samples. It does not send temperature or humidity placeholders. Regular Field creation and manual upload remain unchanged. The manual agricultural field data form is hidden only on Automatic IoT Fields.
+
+The current device provides soil moisture only. Existing tabular inference requires eight real measurements (N, P, K, temperature, humidity, pH, rainfall, and soil moisture). Therefore this workflow must not fabricate inputs or claim an automatic prediction until the existing input contract is satisfied by valid evidence. Milestone 9 is tracked independently; it does not change the open Milestone 6 acceptance gate.
+
 ## 4. Non-goals for initial release
 - Guaranteed disease diagnosis or guaranteed yield predictions.
 - Automated financial transfers.
@@ -92,6 +100,12 @@ Preserve important changes and work history. Logs must not expose secrets or unn
 
 ### FR-18 Public farm discovery
 A farm may opt into public listing. Private farms must not appear in public discovery.
+
+### FR-19 Permanent field data upload history
+Every successful submission through **"Upload Agricultural Field Data"** (soil/weather batch telemetry or monitoring telemetry) or field/crop image upload must create a permanent, field-isolated `field_upload_history` record storing unique record ID, farm ID, canonical field ID, field name, uploader UID, uploader role, data type, original filename and file size where applicable, destination/purpose, private storage reference (never exposed in client APIs), status, metadata, and timestamps. Failed uploads must not create COMPLETED history records; duplicate retries with the same idempotency key must not duplicate records.
+
+### FR-20 Permanent disease detection, research, and bilingual advisory history
+Every disease detection (`DISEASE_DETECTION`) must permanently link and preserve the uploaded crop image storage key, detection result, crop type, field name, detected disease or healthy classification, confidence score, research status lifecycle (`PENDING`/`PROCESSING`/`COMPLETED`/`PARTIALLY_COMPLETED`/`FAILED`), research citations, and bilingual recommendations (English and Bangla). Research generation failure must never erase a completed disease prediction. Both authorized farmers and farm owners can inspect field-isolated histories and full detection detail pages from the Field Dashboard.
 
 ## 7. Non-functional requirements
 - Security: enforce authentication and authorization on trusted server-side operations.

@@ -36,8 +36,11 @@ public class IrrigationPlanningService {
     }
 
     public Map<String, Object> create(String farmId, String fieldId, String uid) {
-        authorization.requireWriteAccess(farmId, fieldId, uid);
-        var latest = repository.page("soil_telemetry", farmId, fieldId, null, 1,
+        var authorizedField = authorization.requireWriteAccess(farmId, fieldId, uid);
+        String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
+                ? authorizedField.getFieldId()
+                : fieldId;
+        var latest = repository.page("soil_telemetry", farmId, canonicalFieldId, null, 1,
                 Map.of("measurementType", "SOIL_MOISTURE"), null, null).items().stream().findFirst().orElse(null);
         Double moisture = latest == null ? null : ((Number) latest.get("rawValue")).doubleValue();
         Double threshold = parseThreshold();
@@ -59,7 +62,7 @@ public class IrrigationPlanningService {
         Map<String, Object> plan = new LinkedHashMap<>();
         plan.put("planId", id);
         plan.put("farmId", farmId);
-        plan.put("fieldId", fieldId);
+        plan.put("fieldId", canonicalFieldId);
         plan.put("createdByUid", uid);
         plan.put("status", "DRAFT");
         plan.put("recommendationStatus", recommendation);
@@ -67,7 +70,7 @@ public class IrrigationPlanningService {
         plan.put("estimatedWaterLiters", null);
         Map<String, Object> inputSnapshot = new LinkedHashMap<>();
         inputSnapshot.put("soilMoisturePercent", moisture == null ? "MISSING" : moisture);
-        inputSnapshot.put("fieldAreaHectares", authorization.requireReadAccess(farmId, fieldId, uid).getAreaHectares());
+        inputSnapshot.put("fieldAreaHectares", authorizedField != null ? authorizedField.getAreaHectares() : null);
         plan.put("inputSnapshot", inputSnapshot);
         plan.put("inputTelemetryIds", latest == null ? List.of() : List.of(latest.get("telemetryId")));
         plan.put("thresholdPercent", threshold);
@@ -80,21 +83,32 @@ public class IrrigationPlanningService {
         plan.put("createdAt", now.toString());
         plan.put("createdAtEpochMs", now.toEpochMilli());
         repository.createWithActivity("irrigation_plans", id, plan,
-                MonitoringActivity.create(farmId, fieldId, uid, "IRRIGATION_PLAN_CREATED", "IRRIGATION_PLAN", id, "Irrigation plan created"));
+                MonitoringActivity.create(farmId, canonicalFieldId, uid, "IRRIGATION_PLAN_CREATED", "IRRIGATION_PLAN", id, "Irrigation plan created"));
         plan.put("id", id);
         return plan;
     }
 
     public CursorPage<Map<String, Object>> list(String farmId, String fieldId, String uid, String cursor, Integer size) {
-        authorization.requireReadAccess(farmId, fieldId, uid);
-        return repository.page("irrigation_plans", farmId, fieldId, CursorPagination.decode(cursor),
-                CursorPagination.validatePageSize(size), Map.of(), null, null);
+        var authorizedField = authorization.requireReadAccess(farmId, fieldId, uid);
+        String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
+                ? authorizedField.getFieldId()
+                : fieldId;
+        CursorPage<Map<String, Object>> page = repository.page("irrigation_plans", farmId, canonicalFieldId,
+                CursorPagination.decode(cursor), CursorPagination.validatePageSize(size), Map.of(), null, null);
+        if (page == null) return new CursorPage<>(List.of(), null, false);
+        List<Map<String, Object>> scoped = page.items().stream()
+                .filter(item -> farmId.equals(item.get("farmId")) && canonicalFieldId.equals(item.get("fieldId")))
+                .toList();
+        return new CursorPage<>(scoped, page.nextCursor(), page.hasNext());
     }
 
     public Map<String, Object> get(String farmId, String fieldId, String planId, String uid) {
-        authorization.requireReadAccess(farmId, fieldId, uid);
+        var authorizedField = authorization.requireReadAccess(farmId, fieldId, uid);
+        String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
+                ? authorizedField.getFieldId()
+                : fieldId;
         Map<String, Object> plan = repository.find("irrigation_plans", planId).orElseThrow(() -> new FieldNotFoundException(planId));
-        if (!farmId.equals(plan.get("farmId")) || !fieldId.equals(plan.get("fieldId"))) throw new FieldNotFoundException(planId);
+        if (!farmId.equals(plan.get("farmId")) || !canonicalFieldId.equals(plan.get("fieldId"))) throw new FieldNotFoundException(planId);
         return plan;
     }
 
@@ -110,12 +124,13 @@ public class IrrigationPlanningService {
             default -> false;
         };
         if (!allowed) throw new IllegalArgumentException("Invalid irrigation plan status transition");
+        String canonicalFieldId = plan.get("fieldId") != null ? String.valueOf(plan.get("fieldId")) : fieldId;
         plan.put("status", target);
         plan.put("statusNote", request.note());
         plan.put("updatedAt", Instant.now().toString());
         plan.put("updatedAtEpochMs", Instant.now().toEpochMilli());
         repository.updateWithActivity("irrigation_plans", planId, plan,
-                MonitoringActivity.create(farmId, fieldId, uid, "IRRIGATION_PLAN_" + target, "IRRIGATION_PLAN", planId,
+                MonitoringActivity.create(farmId, canonicalFieldId, uid, "IRRIGATION_PLAN_" + target, "IRRIGATION_PLAN", planId,
                         "Irrigation plan status changed to " + target));
         return plan;
     }

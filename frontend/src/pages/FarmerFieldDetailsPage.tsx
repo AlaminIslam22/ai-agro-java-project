@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useId, useRef } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { assignmentService } from '../services/assignmentService';
 import {
@@ -18,9 +18,9 @@ import {
   LeafDiseaseProcessingCard,
   type LeafProcessingStep,
 } from '../components/monitoring/LeafDiseaseProcessingCard';
-import { UnifiedFieldIntelligencePanel } from '../components/monitoring/UnifiedFieldIntelligencePanel';
-import { FieldHistoryTabs } from '../components/monitoring/FieldHistoryTabs';
-import heroAgricultureImg from '../assets/landing/hero-agriculture.jpg';
+import { FieldMonitoringActionsBar } from '../components/monitoring/FieldMonitoringActionsBar';
+import { IoTDeviceConnectionPanel } from '../components/monitoring/IoTDeviceConnectionPanel';
+import heroAgricultureImg from '../assets/landing/hero-agriculture.webp';
 
 function parseApiErrorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err)) {
@@ -104,8 +104,10 @@ export function validateTelemetryMeasurements(formData: FormMeasurements): Parti
 
 export const FarmerFieldDetailsPage: React.FC = () => {
   const { fieldId } = useParams<{ fieldId: string }>();
+  const navigate = useNavigate();
 
   const [field, setField] = useState<Field | null>(null);
+  const [assignedFields, setAssignedFields] = useState<Field[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,25 +136,23 @@ export const FarmerFieldDetailsPage: React.FC = () => {
 
   // AI Analysis State
   const [runningAnalysis, setRunningAnalysis] = useState(false);
-  const [analyzingField, setAnalyzingField] = useState(false);
   const [latestAnalysis, setLatestAnalysis] = useState<MonitoringRecord | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-
-  const pollTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (pollTimerRef.current) {
-        window.clearInterval(pollTimerRef.current);
-        pollTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const fileInputId = useId();
+  const reqSeqRef = useRef(0);
 
   const loadFieldAndHistory = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
+    setField(null);
+    setLatestAnalysis(null);
+    setDiseaseAnalyses([]);
+    setDiseaseResult(null);
+    setDiseaseAvailability(null);
+    setDataSuccessMsg(null);
+    setDataErrorMsg(null);
+    setAnalysisError(null);
+    setDiseaseError(null);
     if (!fieldId) {
       setLoading(false);
       return;
@@ -161,6 +161,7 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     setError(null);
     try {
       const res = await assignmentService.fetchMyAssignedField(fieldId);
+      if (seq !== reqSeqRef.current) return;
       const fieldData = res.data || null;
       setField(fieldData);
 
@@ -171,38 +172,99 @@ export const FarmerFieldDetailsPage: React.FC = () => {
           monitoringService.analyses(farmId, fieldId, null, 10),
           monitoringService.diseaseAvailability(farmId, fieldId),
         ]);
+        if (seq !== reqSeqRef.current) return;
 
-        if (analRes.status === 'fulfilled' && analRes.value?.data?.items) {
-          const items = analRes.value.data.items;
-          if (items.length > 0) {
-            setLatestAnalysis(items[0]);
-          }
-        }
-        if (diseaseRes.status === 'fulfilled' && diseaseRes.value?.data?.items) {
-          const dItems = diseaseRes.value.data.items;
-          setDiseaseAnalyses(dItems);
-          if (dItems.length > 0) {
-            setDiseaseResult(dItems[0]);
-          }
-        }
-        if (availRes.status === 'fulfilled' && availRes.value?.data) {
-          setDiseaseAvailability(availRes.value.data as { available?: boolean; status?: string });
-        }
+        const items = analRes.status === 'fulfilled' ? analRes.value?.data?.items || [] : [];
+        setLatestAnalysis(items.length > 0 ? items[0] : null);
+
+        const dItems = diseaseRes.status === 'fulfilled' ? diseaseRes.value?.data?.items || [] : [];
+        setDiseaseAnalyses(dItems);
+        setDiseaseResult(dItems.length > 0 ? dItems[0] : null);
+
+        setDiseaseAvailability(
+          availRes.status === 'fulfilled' && availRes.value?.data
+            ? (availRes.value.data as { available?: boolean; status?: string })
+            : null
+        );
+
+        assignmentService
+          .fetchMyActiveAssignments()
+          .then(async (aRes) => {
+            if (seq !== reqSeqRef.current) return;
+            const list = aRes.data?.items || [];
+            if (list.length <= 1) {
+              setAssignedFields([fieldData]);
+              return;
+            }
+            const loaded = await Promise.all(
+              list.map((a) =>
+                a.fieldId === fieldData.fieldId
+                  ? Promise.resolve(fieldData)
+                  : assignmentService
+                      .fetchMyAssignedField(a.fieldId)
+                      .then((r) => r.data)
+                      .catch(() => null)
+              )
+            );
+            if (seq !== reqSeqRef.current) return;
+            setAssignedFields(loaded.filter((f): f is Field => Boolean(f)));
+          })
+          .catch(() => {
+            if (seq === reqSeqRef.current) setAssignedFields([fieldData]);
+          });
       }
     } catch (e: unknown) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : 'Failed to load field details. You may not be assigned to this field.'
-      );
+      if (seq === reqSeqRef.current) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Failed to load field details. You may not be assigned to this field.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [fieldId]);
 
   useEffect(() => {
     loadFieldAndHistory();
   }, [loadFieldAndHistory]);
+
+  // Refresh the authorized field's latest automatic evaluation while its page is open.
+  useEffect(() => {
+    if (!field?.farmId || !field.fieldId) return;
+    const requestSequence = reqSeqRef.current;
+    let mounted = true;
+    let requestPending = false;
+    const timer = window.setInterval(async () => {
+      if (requestPending || requestSequence !== reqSeqRef.current) return;
+      requestPending = true;
+      try {
+        const response = await monitoringService.listAgriculturalAnalyses(
+          field.farmId,
+          field.fieldId,
+          null,
+          1
+        );
+        if (!mounted || requestSequence !== reqSeqRef.current) return;
+        const latest = response.data?.items?.[0] || null;
+        const latestFieldId = latest?.fieldId ? String(latest.fieldId) : null;
+        const belongsToField = !latestFieldId || latestFieldId === field.fieldId ||
+          latestFieldId === field.localFieldId;
+        if (belongsToField) setLatestAnalysis(latest);
+      } catch {
+        // Keep the last field-scoped result visible and retry on the next interval.
+      } finally {
+        requestPending = false;
+      }
+    }, 20000);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [field?.farmId, field?.fieldId, field?.localFieldId, fieldId]);
 
   const validateFieldData = (): boolean => {
     const errors = validateTelemetryMeasurements(formData);
@@ -248,7 +310,8 @@ export const FarmerFieldDetailsPage: React.FC = () => {
             observedAt: now,
             source: 'MANUAL',
             clientEventId: `${clientBatch}_${item.measurementType}`,
-          }))
+          })),
+          { destination: 'AI Analysis', idempotencyKey: clientBatch }
         );
       } catch {
         await Promise.all(
@@ -265,85 +328,9 @@ export const FarmerFieldDetailsPage: React.FC = () => {
         );
       }
 
-      setHistoryRefreshKey((k) => k + 1);
-      setAnalyzingField(true);
       setDataSuccessMsg(
-        'All 8 measurements submitted successfully. Running AI agronomic analysis in background...'
+        'Measurements recorded. Automatic field evaluation will run when fresh, valid real readings satisfy all required model inputs.'
       );
-
-      try {
-        const analysisRes = await monitoringService.createAnalysis(
-          targetFarmId,
-          targetFieldId,
-          true
-        );
-        const initialRecord = analysisRes?.data;
-        if (initialRecord) {
-          setLatestAnalysis(initialRecord);
-          const analysisId = initialRecord.analysisId || initialRecord.id;
-
-          if (
-            initialRecord.status === 'COMPLETED' ||
-            initialRecord.status === 'INSUFFICIENT_DATA'
-          ) {
-            setAnalyzingField(false);
-            setHistoryRefreshKey((k) => k + 1);
-            setDataSuccessMsg(
-              'All 8 measurements submitted and field AI analysis completed successfully.'
-            );
-          } else if (analysisId) {
-            let attempts = 0;
-            const maxAttempts = 20;
-            if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
-
-            pollTimerRef.current = window.setInterval(async () => {
-              attempts++;
-              try {
-                const pollRes = await monitoringService.agriculturalAnalysis(
-                  targetFarmId,
-                  targetFieldId,
-                  String(analysisId)
-                );
-                if (pollRes?.data) {
-                  const updated = pollRes.data;
-                  setLatestAnalysis(updated);
-                  if (
-                    updated.status === 'COMPLETED' ||
-                    updated.status === 'FAILED' ||
-                    updated.status === 'INSUFFICIENT_DATA' ||
-                    attempts >= maxAttempts
-                  ) {
-                    if (pollTimerRef.current) {
-                      window.clearInterval(pollTimerRef.current);
-                      pollTimerRef.current = null;
-                    }
-                    setAnalyzingField(false);
-                    setHistoryRefreshKey((k) => k + 1);
-                    if (updated.status === 'COMPLETED') {
-                      setDataSuccessMsg(
-                        'AI field analysis complete: Water Need and Field Status evaluated.'
-                      );
-                    } else if (updated.status === 'FAILED') {
-                      setDataSuccessMsg(
-                        'Measurements recorded. AI model evaluation encountered a transient issue.'
-                      );
-                    }
-                  }
-                }
-              } catch {
-                if (attempts >= maxAttempts && pollTimerRef.current) {
-                  window.clearInterval(pollTimerRef.current);
-                  pollTimerRef.current = null;
-                  setAnalyzingField(false);
-                }
-              }
-            }, 1500);
-          }
-        }
-      } catch {
-        setAnalyzingField(false);
-        setDataSuccessMsg('All 8 measurements recorded successfully.');
-      }
     } catch (err: unknown) {
       setDataErrorMsg(parseApiErrorMessage(err, 'Failed to record telemetry measurements.'));
     } finally {
@@ -394,7 +381,12 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     const targetFieldId = field.fieldId || fieldId || '';
 
     try {
-      const uploadRes = await monitoringService.uploadImage(targetFarmId, targetFieldId, imageFile);
+      const attemptKey = `leaf_${Date.now()}_${imageFile.size}`;
+      const uploadRes = await monitoringService.uploadImage(targetFarmId, targetFieldId, imageFile, {
+        category: 'LEAF',
+        destination: 'Disease Detection',
+        idempotencyKey: `${attemptKey}_img`,
+      });
       const imageId = String(uploadRes.data?.imageId || uploadRes.data?.id || '');
       if (!imageId) throw new Error('Image uploaded but server did not return an image ID.');
 
@@ -402,7 +394,8 @@ export const FarmerFieldDetailsPage: React.FC = () => {
       const analysisRes = await monitoringService.analyzeDisease(
         targetFarmId,
         targetFieldId,
-        imageId
+        imageId,
+        `${attemptKey}_dis`
       );
       setDiseaseResult(analysisRes.data || null);
 
@@ -410,7 +403,6 @@ export const FarmerFieldDetailsPage: React.FC = () => {
       if (diseaseRes?.data?.items) {
         setDiseaseAnalyses(diseaseRes.data.items);
       }
-      setHistoryRefreshKey((k) => k + 1);
     } catch (err: unknown) {
       setDiseaseError(parseApiErrorMessage(err, 'Disease analysis request failed.'));
     } finally {
@@ -429,7 +421,6 @@ export const FarmerFieldDetailsPage: React.FC = () => {
       await monitoringService.triggerDiseaseResearch(targetFarmId, targetFieldId, analysisId);
       const updated = await monitoringService.analysis(targetFarmId, targetFieldId, analysisId);
       if (updated.data) setDiseaseResult(updated.data);
-      setHistoryRefreshKey((k) => k + 1);
     } catch (err: unknown) {
       setDiseaseError(parseApiErrorMessage(err, 'Could not trigger disease research.'));
     } finally {
@@ -454,7 +445,6 @@ export const FarmerFieldDetailsPage: React.FC = () => {
           const nextStatus = String(res.data.researchStatus || '').toUpperCase();
           if (nextStatus !== 'PENDING' && nextStatus !== 'PROCESSING') {
             window.clearInterval(timer);
-            setHistoryRefreshKey((k) => k + 1);
           }
         }
       } catch {
@@ -474,9 +464,8 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     const targetFieldId = field.fieldId || fieldId || '';
 
     try {
-      const res = await monitoringService.createAnalysis(targetFarmId, targetFieldId);
-      setLatestAnalysis(res.data || null);
-      setHistoryRefreshKey((k) => k + 1);
+      const res = await monitoringService.listAgriculturalAnalyses(targetFarmId, targetFieldId, null, 1);
+      setLatestAnalysis(res.data?.items?.[0] || null);
     } catch (err: unknown) {
       setAnalysisError(parseApiErrorMessage(err, 'AI analysis invocation failed.'));
     } finally {
@@ -531,6 +520,15 @@ export const FarmerFieldDetailsPage: React.FC = () => {
         },
       ]
     : [];
+  const evaluationStatus = String(latestAnalysis?.status || '').toUpperCase();
+  const tabularStatus = String(latestAnalysis?.tabularStatus || '').toUpperCase();
+  const missingMeasurements = Array.isArray(latestAnalysis?.missingMeasurements)
+    ? latestAnalysis.missingMeasurements.map(String)
+    : [];
+  const hasTabularOutput = Boolean(
+    latestAnalysis?.predictedWaterNeed || latestAnalysis?.waterNeed ||
+    latestAnalysis?.predictedFieldStatus || latestAnalysis?.fieldStatus
+  );
 
   return (
     <div className="space-y-5 max-w-[1520px] mx-auto pb-12">
@@ -566,13 +564,30 @@ export const FarmerFieldDetailsPage: React.FC = () => {
 
             <div className="relative px-6 py-5 sm:px-8 sm:py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-2 min-w-0">
-                <Link
-                  to="/farmer/fields"
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold no-underline transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[14px]">arrow_back</span>
-                  <span>Assigned Fields</span>
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to="/farmer/fields"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold no-underline transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">arrow_back</span>
+                    <span>Assigned Fields</span>
+                  </Link>
+                  {assignedFields.length > 1 && (
+                    <select
+                      id="default-field-switcher"
+                      aria-label="Switch Field"
+                      value={field.fieldId}
+                      onChange={(e) => navigate(`/farmer/fields/${encodeURIComponent(e.target.value)}`)}
+                      className="h-7 px-2.5 rounded-full bg-white/15 text-white text-[11px] font-semibold border border-white/25 cursor-pointer"
+                    >
+                      {assignedFields.map((f) => (
+                        <option key={f.fieldId} value={f.fieldId} className="text-on-surface bg-surface-container-lowest">
+                          {f.name} ({f.cropType})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white break-words">
@@ -599,6 +614,18 @@ export const FarmerFieldDetailsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* C2. Field-Specific Monitoring Action Buttons */}
+          <FieldMonitoringActionsBar
+            role="farmer"
+            fieldId={field.fieldId}
+            farmId={field.farmId}
+          />
+          {field.source === 'AUTOMATIC_IOT' && <IoTDeviceConnectionPanel
+            key={field.fieldId}
+            farmId={field.farmId}
+            fieldId={field.fieldId}
+          />}
+
           {/* D. 1. Field Overview & Parameters + E. AI Agronomic Decision Alert */}
           <div className="agro-hero-enter-delay-1 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -622,7 +649,7 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                 >
                   {runningAnalysis ? 'progress_activity' : 'play_circle'}
                 </span>
-                <span>{runningAnalysis ? 'Running AI Engine...' : 'Run Field AI Analysis'}</span>
+                <span>{runningAnalysis ? 'Refreshing...' : 'Refresh Field AI Status'}</span>
               </button>
             </div>
 
@@ -666,7 +693,9 @@ export const FarmerFieldDetailsPage: React.FC = () => {
               </div>
             )}
 
-            {runningAnalysis || analyzingField ? (
+            {runningAnalysis || evaluationStatus === 'PENDING' ||
+            evaluationStatus === 'PROCESSING' || tabularStatus === 'PENDING' ||
+            tabularStatus === 'PROCESSING' ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -678,11 +707,30 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                 <div>
                   <p className="font-bold text-secondary">AI Agronomic Analysis in Progress</p>
                   <p className="text-[11px] text-on-surface-variant">
-                    Evaluating soil chemistry, water requirements, and field health status.
+                    The backend is evaluating eligible real field measurements.
                   </p>
                 </div>
               </div>
-            ) : latestAnalysis ? (
+            ) : latestAnalysis && (evaluationStatus === 'FAILED' || tabularStatus === 'FAILED') ? (
+              <div role="status" className="p-4 rounded-2xl bg-error/10 border border-error/30 text-xs text-error">
+                Automatic evaluation failed. The real telemetry remains saved; a later eligible reading can retry evaluation.
+              </div>
+            ) : latestAnalysis && tabularStatus === 'MODEL_UNAVAILABLE' ? (
+              <div role="status" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-on-surface">
+                <p className="font-bold">MODEL_UNAVAILABLE — no prediction generated</p>
+                <p className="mt-1 text-on-surface-variant">Required real measurements are available, but the configured tabular model could not provide an evaluated result.</p>
+              </div>
+            ) : latestAnalysis && (evaluationStatus === 'INSUFFICIENT_DATA' ||
+              tabularStatus === 'INSUFFICIENT_DATA' || tabularStatus === 'INSUFFICIENT_TELEMETRY' ||
+              !hasTabularOutput) ? (
+              <div role="status" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-on-surface">
+                <p className="font-bold">INSUFFICIENT_DATA — no recommendation generated</p>
+                <p className="mt-1 text-on-surface-variant">Fresh, valid real measurements required by the existing eight-input model are missing.</p>
+                {missingMeasurements.length > 0 && (
+                  <p className="mt-1 text-on-surface-variant">Missing: {missingMeasurements.join(', ')}</p>
+                )}
+              </div>
+            ) : latestAnalysis && hasTabularOutput ? (
               <div id="ai-decision" className="space-y-3 pt-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-on-surface uppercase tracking-wider">
@@ -760,14 +808,14 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                   <div>
                     <p className="text-xs font-bold text-on-surface">AI Agronomic Decision</p>
                     <p className="text-[11px] text-on-surface-variant">
-                      No Field Status Evaluations Recorded Yet
+                      INSUFFICIENT_DATA — no eligible evaluation is available yet
                     </p>
                   </div>
                 </div>
                 <p className="text-[11px] text-on-surface-variant md:text-right">
-                  Upload field measurements below and click{' '}
-                  <strong className="text-on-surface">&ldquo;Run Field AI Analysis&rdquo;</strong>{' '}
-                  to compute Water Need and Field Status.
+                  {field.source === 'AUTOMATIC_IOT'
+                    ? 'Only FC-28 soil moisture is currently real sensor data; DHT11 remains disabled. Simulated values are excluded. Eight fresh, valid real measurements are required; none are fabricated.'
+                    : 'Evaluation runs automatically when fresh, valid real measurements satisfy the model inputs. Use Refresh Field AI Status to reload the latest result.'}
                 </p>
               </div>
             )}
@@ -776,7 +824,12 @@ export const FarmerFieldDetailsPage: React.FC = () => {
           {/* F. MAIN TWO-COLUMN ROW: Left Telemetry Form + Right Disease Intelligence */}
           <div className="agro-hero-enter-delay-2 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             {/* LEFT COLUMN: 2. Upload Agricultural Field Data */}
-            <div className="lg:col-span-6 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+            {field.source === 'AUTOMATIC_IOT' ? (
+              <div className="lg:col-span-6 rounded-3xl border border-primary/20 bg-primary/5 p-5 sm:p-6 text-sm text-on-surface">
+                <h2 className="font-bold">Automatic sensor collection is enabled</h2>
+                <p className="mt-2 text-xs text-on-surface-variant">Temperature, relative humidity, and soil moisture arrive from the field device. Manual agricultural field data upload is available on Regular Fields.</p>
+              </div>
+            ) : <div className="lg:col-span-6 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -935,7 +988,7 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                   </button>
                 </form>
               </div>
-            </div>
+            </div>}
 
             {/* RIGHT COLUMN: Disease Intelligence Summary Card (or Animated Processing) */}
             <div className="lg:col-span-6 flex flex-col">
@@ -959,8 +1012,8 @@ export const FarmerFieldDetailsPage: React.FC = () => {
 
           {/* G & H. BOTTOM TWO-COLUMN ROW: Left Leaf Upload + Right Chronological History */}
           <div className="agro-hero-enter-delay-3 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* LEFT COLUMN: 3. Leaf Disease Detection Upload */}
-            <div className="lg:col-span-5 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm space-y-4">
+            {/* LEAF DISEASE DETECTION UPLOAD */}
+            <div className="lg:col-span-12 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm space-y-4">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[19px] text-primary">
@@ -1108,18 +1161,9 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                 </div>
               )}
             </div>
-
-            {/* RIGHT COLUMN: 6. Submissions & Diagnostic History (Preserved Chronological Records) */}
-            <div className="lg:col-span-7">
-              <FieldHistoryTabs
-                farmId={field.farmId}
-                fieldId={field.fieldId}
-                refreshKey={historyRefreshKey}
-              />
-            </div>
           </div>
 
-          {/* FULL DETAILED DISEASE INTELLIGENCE (Sections ক–ঝ, Research Papers, Portals, Advisory) */}
+          {/* INLINE DISEASE INTELLIGENCE SUMMARY AFTER LEAF SCAN */}
           <div id="full-disease-intelligence" className="space-y-4 pt-2">
             <DiseaseDetectionCard
               analysis={diseaseResult}
@@ -1129,7 +1173,6 @@ export const FarmerFieldDetailsPage: React.FC = () => {
               researchBusy={researchBusy}
               researchHistory={diseaseAnalyses}
             />
-            <UnifiedFieldIntelligencePanel farmId={field.farmId} fieldId={field.fieldId} />
           </div>
         </>
       )}

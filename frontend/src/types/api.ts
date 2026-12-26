@@ -28,6 +28,7 @@ export interface UserProfile {
   phoneNumber?: string | null;
   bio?: string | null;
   profileImageUrl?: string | null;
+  hasProfileImage?: boolean;
   preferredLanguage?: 'en' | 'bn';
   accountStatus?: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
   profileVersion?: number;
@@ -45,6 +46,7 @@ export interface PublicProfile {
   uid: string;
   fullName: string;
   profileImageUrl?: string | null;
+  hasProfileImage?: boolean;
   bio?: string | null;
   preferredLanguage?: 'en' | 'bn';
   publicRoleBadges?: string[];
@@ -57,7 +59,7 @@ export interface InitializeProfilePayload {
   phoneNumber?: string;
   bio?: string;
   preferredLanguage?: 'en' | 'bn';
-  rolePreference?: 'OWNER' | 'FARMER';
+  rolePreference?: 'OWNER' | 'FARMER' | 'FIELD_FARMER' | 'SPECIALIST';
 }
 
 export interface UpdateProfilePayload {

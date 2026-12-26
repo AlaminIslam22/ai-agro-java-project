@@ -11,25 +11,32 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class DiseaseResearchService {
     private static final Logger log = LoggerFactory.getLogger(DiseaseResearchService.class);
     public static final String COLLECTION = "disease_research_reports";
     private static final int MAX_ATTEMPTS_PER_ANALYSIS = 3;
+    private static final int RESEARCH_WORKER_THREADS = 2;
+    private static final int RESEARCH_QUEUE_CAPACITY = 16;
 
     private final FieldMonitoringRepository repository;
     private final MonitoringAuthorizationService authorization;
     private final AiInferenceClient aiClient;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ExecutorService executor;
 
     public DiseaseResearchService(FieldMonitoringRepository repository,
                                   MonitoringAuthorizationService authorization,
@@ -37,6 +44,33 @@ public class DiseaseResearchService {
         this.repository = repository;
         this.authorization = authorization;
         this.aiClient = aiClient;
+        AtomicInteger threadIndex = new AtomicInteger(1);
+        this.executor = new ThreadPoolExecutor(
+                RESEARCH_WORKER_THREADS,
+                RESEARCH_WORKER_THREADS,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(RESEARCH_QUEUE_CAPACITY),
+                r -> {
+                    Thread t = new Thread(r, "agroai-research-worker-" + threadIndex.getAndIncrement());
+                    t.setDaemon(false);
+                    return t;
+                },
+                new ThreadPoolExecutor.AbortPolicy()
+        );
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     public Map<String, Object> triggerAsync(String farmId, String fieldId, String analysisId, String uid) {
@@ -115,7 +149,19 @@ public class DiseaseResearchService {
 
         if (async) {
             Map<String, Object> reportCopy = new LinkedHashMap<>(report);
-            CompletableFuture.runAsync(() -> executeWorker(farmId, canonicalFieldId, analysisId, researchId, uid, reportCopy), executor);
+            try {
+                CompletableFuture.runAsync(() -> executeWorker(farmId, canonicalFieldId, analysisId, researchId, uid, reportCopy), executor);
+            } catch (RejectedExecutionException ex) {
+                report.put("researchStatus", "FAILED");
+                report.put("errorCode", "RESEARCH_QUEUE_FULL");
+                report.put("errorMessage", "Research worker queue is full; please try again shortly.");
+                report.put("updatedAt", Instant.now().toString());
+                repository.updateWithActivity(COLLECTION, researchId, report,
+                        MonitoringActivity.create(farmId, canonicalFieldId, uid, "DISEASE_RESEARCH_FAILED", "RESEARCH", researchId,
+                                "Research queue full"));
+                updateAnalysisResearchSnapshot(farmId, canonicalFieldId, analysisId, uid, "FAILED", researchId, report);
+                throw new IllegalStateException("Disease research queue is currently busy; please retry shortly", ex);
+            }
             return new LinkedHashMap<>(report);
         } else {
             executeWorker(farmId, canonicalFieldId, analysisId, researchId, uid, report);
@@ -146,7 +192,9 @@ public class DiseaseResearchService {
             }
 
             Map<String, Object> aiResp = aiClient.researchDisease(reqPayload);
-            String rStatus = String.valueOf(aiResp.getOrDefault("researchStatus", "FAILED"));
+            String rStatus = normalizeResearchStatus(
+                    String.valueOf(aiResp.getOrDefault("researchStatus", "FAILED")),
+                    aiResp);
 
             report.put("researchStatus", rStatus);
             report.put("lowConfidenceWarning", Boolean.TRUE.equals(aiResp.get("lowConfidenceWarning")));
@@ -154,6 +202,8 @@ public class DiseaseResearchService {
             report.put("sources", aiResp.getOrDefault("sources", List.of()));
             report.put("bengaliReport", aiResp.get("bengaliReport"));
             report.put("advisory", aiResp.get("advisory"));
+            report.put("englishRecommendations", extractEnglishRecommendations(aiResp));
+            report.put("banglaRecommendations", extractBanglaRecommendations(aiResp));
             report.put("errorCode", aiResp.get("errorCode"));
             report.put("errorMessage", aiResp.get("errorMessage"));
             report.put("seleniumVersion", aiResp.get("seleniumVersion"));
@@ -201,6 +251,11 @@ public class DiseaseResearchService {
         try {
             Map<String, Object> latest = repository.find("ai_analysis_results", analysisId).orElse(null);
             if (latest == null) return;
+            if (!farmId.equals(latest.get("farmId")) || !canonicalFieldId.equals(latest.get("fieldId"))) {
+                log.warn("Skipped research snapshot sync for analysis {} due to scope mismatch (expected {}/{})",
+                        analysisId, farmId, canonicalFieldId);
+                return;
+            }
             latest.put("researchStatus", status);
             latest.put("latestResearchId", researchId);
             if (completedReport != null) {
@@ -212,6 +267,12 @@ public class DiseaseResearchService {
                 snapshot.put("bengaliReport", completedReport.get("bengaliReport") != null ? completedReport.get("bengaliReport") : Map.of());
                 if (completedReport.get("advisory") != null) {
                     snapshot.put("advisory", completedReport.get("advisory"));
+                }
+                if (completedReport.get("englishRecommendations") != null) {
+                    snapshot.put("englishRecommendations", completedReport.get("englishRecommendations"));
+                }
+                if (completedReport.get("banglaRecommendations") != null) {
+                    snapshot.put("banglaRecommendations", completedReport.get("banglaRecommendations"));
                 }
                 snapshot.put("errorCode", completedReport.get("errorCode") != null ? completedReport.get("errorCode") : "");
                 snapshot.put("errorMessage", completedReport.get("errorMessage") != null ? completedReport.get("errorMessage") : "");
@@ -249,6 +310,11 @@ public class DiseaseResearchService {
         String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
                 ? authorizedField.getFieldId()
                 : fieldId;
+        Map<String, Object> analysis = repository.find("ai_analysis_results", analysisId)
+                .orElseThrow(() -> new FieldNotFoundException(analysisId));
+        if (!farmId.equals(analysis.get("farmId")) || !canonicalFieldId.equals(analysis.get("fieldId"))) {
+            throw new FieldNotFoundException(analysisId);
+        }
         return listRawForAnalysis(farmId, canonicalFieldId, analysisId);
     }
 
@@ -267,7 +333,11 @@ public class DiseaseResearchService {
                 : Map.of();
         CursorPage<Map<String, Object>> page = repository.page(
                 COLLECTION, farmId, canonicalFieldId, CursorPagination.decode(cursor), pageSize, filters, null, null);
-        return page != null ? page : new CursorPage<>(List.of(), null, false);
+        if (page == null) return new CursorPage<>(List.of(), null, false);
+        List<Map<String, Object>> scoped = page.items().stream()
+                .filter(item -> farmId.equals(item.get("farmId")) && canonicalFieldId.equals(item.get("fieldId")))
+                .toList();
+        return new CursorPage<>(scoped, page.nextCursor(), page.hasNext());
     }
 
     private Map<String, Object> buildTelemetryContext(String farmId, String canonicalFieldId) {
@@ -298,8 +368,8 @@ public class DiseaseResearchService {
                     Object raw = t.get("rawValue");
                     if (!(raw instanceof Number)) continue;
                     if ("SOIL_MOISTURE".equals(mType) && !ctx.containsKey("soilMoisture")) ctx.put("soilMoisture", raw);
-                    if ("HUMIDITY".equals(mType) && !ctx.containsKey("humidity")) ctx.put("humidity", raw);
-                    if ("PH".equals(mType) && !ctx.containsKey("soilPh")) ctx.put("soilPh", raw);
+                    if ("RELATIVE_HUMIDITY".equals(mType) && !ctx.containsKey("humidity")) ctx.put("humidity", raw);
+                    if ("SOIL_PH".equals(mType) && !ctx.containsKey("soilPh")) ctx.put("soilPh", raw);
                 }
             }
         } catch (Exception e) {
@@ -309,10 +379,97 @@ public class DiseaseResearchService {
     }
 
     private List<Map<String, Object>> listRawForAnalysis(String farmId, String canonicalFieldId, String analysisId) {
-        CursorPage<Map<String, Object>> page = repository.page(COLLECTION, farmId, canonicalFieldId, null, 25, Map.of(), null, null);
+        // Push the analysisId equality filter to the Firestore query so only matching
+        // documents are transferred over the network. Fetching 25 docs and filtering
+        // in Java was wasteful when a field can have many research reports.
+        CursorPage<Map<String, Object>> page = repository.page(COLLECTION, farmId, canonicalFieldId, null, 25,
+                Map.of("analysisId", analysisId), null, null);
         if (page == null || page.items() == null) return List.of();
         return page.items().stream()
-                .filter(item -> analysisId.equals(item.get("analysisId")))
+                .filter(item -> farmId.equals(item.get("farmId"))
+                        && canonicalFieldId.equals(item.get("fieldId"))
+                        && analysisId.equals(item.get("analysisId")))
                 .toList();
+    }
+
+    private static String normalizeResearchStatus(String rawStatus, Map<String, Object> aiResp) {
+        if ("COMPLETED".equals(rawStatus)) {
+            boolean hasBengali = aiResp.get("bengaliReport") instanceof Map<?, ?> b && !b.isEmpty();
+            boolean hasAdvisory = aiResp.get("advisory") instanceof Map<?, ?> a && !a.isEmpty();
+            boolean hasSources = aiResp.get("sources") instanceof List<?> s && !s.isEmpty();
+            boolean hasPapers = aiResp.get("researchPapers") instanceof List<?> p && !p.isEmpty();
+            if (!hasBengali && !hasAdvisory && !hasSources && !hasPapers) {
+                return "PARTIALLY_COMPLETED";
+            }
+        }
+        return rawStatus;
+    }
+
+    private static Map<String, Object> extractEnglishRecommendations(Map<String, Object> aiResp) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (aiResp.get("advisory") instanceof Map<?, ?> adv) {
+            if (adv.get("disclaimerEn") != null) {
+                out.put("disclaimer", adv.get("disclaimerEn"));
+            }
+            if (adv.get("escalationReasonEn") != null) {
+                out.put("escalationReason", adv.get("escalationReasonEn"));
+            }
+            if (adv.get("actionableSteps") instanceof List<?> steps && !steps.isEmpty()) {
+                List<String> actions = new java.util.ArrayList<>();
+                List<String> prevention = new java.util.ArrayList<>();
+                for (Object item : steps) {
+                    if (item instanceof Map<?, ?> step) {
+                        Object title = step.get("titleEn");
+                        Object detail = step.get("detailEn");
+                        String line = (title != null ? title + ": " : "") + (detail != null ? detail : "");
+                        if (!line.isBlank()) {
+                            String prio = String.valueOf(step.get("priority"));
+                            if ("PREVENTIVE".equals(prio) || "SHORT_TERM".equals(prio)) {
+                                prevention.add(line.trim());
+                            } else {
+                                actions.add(line.trim());
+                            }
+                        }
+                    }
+                }
+                if (!actions.isEmpty()) out.put("recommendedActions", actions);
+                if (!prevention.isEmpty()) out.put("treatmentAndPrevention", prevention);
+            }
+        }
+        if (aiResp.get("englishRecommendations") instanceof Map<?, ?> explicit) {
+            explicit.forEach((k, v) -> out.putIfAbsent(String.valueOf(k), v));
+        }
+        return out;
+    }
+
+    private static Map<String, Object> extractBanglaRecommendations(Map<String, Object> aiResp) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (aiResp.get("bengaliReport") instanceof Map<?, ?> bn) {
+            if (bn.get("overviewBn") != null || bn.get("summaryBn") != null) {
+                out.put("explanation", bn.get("overviewBn") != null ? bn.get("overviewBn") : bn.get("summaryBn"));
+            }
+            if (bn.get("immediateActionBn") != null) {
+                out.put("recommendedActions", bn.get("immediateActionBn"));
+            }
+            if (bn.get("managementBn") != null || bn.get("preventionBn") != null) {
+                Map<String, Object> tm = new LinkedHashMap<>();
+                if (bn.get("managementBn") != null) tm.put("management", bn.get("managementBn"));
+                if (bn.get("preventionBn") != null) tm.put("prevention", bn.get("preventionBn"));
+                out.put("treatmentAndPrevention", tm);
+            }
+            if (bn.get("referencesBn") != null) {
+                out.put("researchSummary", bn.get("referencesBn"));
+            }
+            if (bn.get("whenToConsultBn") != null) {
+                out.put("whenToConsult", bn.get("whenToConsultBn"));
+            }
+            if (bn.get("cautionBn") != null) {
+                out.put("caution", bn.get("cautionBn"));
+            }
+        }
+        if (aiResp.get("banglaRecommendations") instanceof Map<?, ?> explicit) {
+            explicit.forEach((k, v) -> out.putIfAbsent(String.valueOf(k), v));
+        }
+        return out;
     }
 }

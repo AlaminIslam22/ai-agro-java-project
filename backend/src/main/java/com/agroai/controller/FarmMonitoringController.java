@@ -1,16 +1,21 @@
 package com.agroai.controller;
 
 import com.agroai.dto.ApiResponse;
+import com.agroai.dto.CursorPageResponse;
+import com.agroai.monitoring.MonitoringResponseSanitizer;
+import com.agroai.repository.CursorPage;
 import com.agroai.security.FirebaseUserDetails;
 import com.agroai.service.AgriculturalAnalysisService;
 import com.agroai.service.DiseaseAnalysisService;
 import com.agroai.service.SoilTelemetryService;
+import com.agroai.util.CursorPagination;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -56,6 +61,26 @@ public class FarmMonitoringController {
     }
 
     /**
+     * Retrieves paginated crop leaf disease analyses across all authorized fields of the farm,
+     * optionally filtered to a specific fieldId.
+     */
+    @GetMapping("/disease-analyses")
+    public ResponseEntity<ApiResponse<CursorPageResponse<Map<String, Object>>>> listFarmDiseaseAnalyses(
+            @PathVariable String farmId,
+            @RequestParam(required = false) String fieldId,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer size,
+            @AuthenticationPrincipal FirebaseUserDetails user) {
+        CursorPage<Map<String, Object>> page = diseaseAnalysis != null
+                ? MonitoringResponseSanitizer.sanitizePage(diseaseAnalysis.listForFarm(farmId, user.getUid(), fieldId, cursor, size))
+                : new CursorPage<>(List.of(), null, false);
+        int validatedSize = CursorPagination.validatePageSize(size);
+        return ResponseEntity.ok(ApiResponse.success(
+                CursorPageResponse.map(page, validatedSize, value -> value, CursorPagination::encode),
+                "Farm disease analyses retrieved"));
+    }
+
+    /**
      * Retrieves the latest persisted crop leaf disease analysis for each active field under this farm.
      * Accessible to active farm members (owners, managers, assigned farmers).
      */
@@ -63,9 +88,11 @@ public class FarmMonitoringController {
     public ResponseEntity<ApiResponse<Map<String, Map<String, Object>>>> getLatestDiseaseAnalyses(
             @PathVariable String farmId,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        Map<String, Map<String, Object>> latest = diseaseAnalysis != null
+        Map<String, Map<String, Object>> rawLatest = diseaseAnalysis != null
                 ? diseaseAnalysis.getLatestForFarm(farmId, user.getUid())
                 : Map.of();
+        Map<String, Map<String, Object>> latest = new java.util.LinkedHashMap<>();
+        rawLatest.forEach((k, v) -> latest.put(k, MonitoringResponseSanitizer.sanitizeRecord(v)));
         return ResponseEntity.ok(ApiResponse.success(latest, "Latest disease analyses retrieved"));
     }
 

@@ -67,6 +67,12 @@ def preprocess_leaf_image(image_bytes: bytes, declared_content_type: str = "") -
         raise ImageValidationError("INVALID_IMAGE_DIMENSIONS", "Image dimensions are outside configured limits")
 
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    # Reject completely blank or uniform solid-color frames so they are never presented as a diagnosis.
+    if float(np.std(rgb)) < 2.0:
+        raise ImageValidationError(
+            "BLANK_IMAGE",
+            "Image appears blank or uniform; upload a clear photo of a crop leaf.",
+        )
     scale = min(TARGET_WIDTH / float(orig_w), TARGET_HEIGHT / float(orig_h))
     new_w = max(1, int(round(orig_w * scale)))
     new_h = max(1, int(round(orig_h * scale)))
@@ -157,7 +163,10 @@ class DiseaseDetectionService:
             return
 
         try:
-            interpreter = tflite.Interpreter(model_path=str(self.model_path))
+            interpreter = tflite.Interpreter(
+                model_path=str(self.model_path),
+                num_threads=max(1, settings.TFLITE_NUM_THREADS),
+            )
             interpreter.allocate_tensors()
             in_details = interpreter.get_input_details()
             out_details = interpreter.get_output_details()
@@ -242,6 +251,14 @@ class DiseaseDetectionService:
             for idx, score in ranked[1:3]
         ]
 
+        limitations = list(DISEASE_LIMITATIONS)
+        message = "Disease inference completed using pretrained TFLite model."
+        if float(top_score) < settings.DISEASE_MIN_CONFIDENCE:
+            limitations.append(
+                f"Low model confidence ({top_pct:.1f}% < {settings.DISEASE_MIN_CONFIDENCE * 100:.0f}% threshold); treat this prediction as uncertain and retake a clearer leaf photo."
+            )
+            message = "Low-confidence disease prediction completed; retake a clearer photo or consult an agronomist."
+
         return InferenceResponse(
             status="COMPLETED",
             model_name=self.model_name,
@@ -252,8 +269,8 @@ class DiseaseDetectionService:
             confidence_semantics="Softmax model probability across 94 crop/disease classes; decision support only.",
             alternatives=alternatives,
             processed_at=datetime.now(timezone.utc),
-            message="Disease inference completed using pretrained TFLite model.",
-            limitations=DISEASE_LIMITATIONS,
+            message=message,
+            limitations=limitations,
             is_mock=False,
             success=True,
             model=self.model_name,

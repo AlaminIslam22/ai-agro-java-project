@@ -18,6 +18,8 @@ import com.agroai.repository.FarmRepository;
 import com.agroai.repository.FieldAssignmentRepository;
 import com.agroai.repository.FieldRepository;
 import com.agroai.repository.UserRepository;
+import com.agroai.security.FieldSecurityEvaluator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -30,14 +32,23 @@ public class MonitoringAuthorizationService {
     private final FarmMembershipRepository memberships;
     private final FieldAssignmentRepository assignments;
     private final UserRepository users;
+    private final FieldSecurityEvaluator fieldSecurityEvaluator;
 
     public MonitoringAuthorizationService(FarmRepository farms, FieldRepository fields,
             FarmMembershipRepository memberships, FieldAssignmentRepository assignments, UserRepository users) {
+        this(farms, fields, memberships, assignments, users, null);
+    }
+
+    @Autowired
+    public MonitoringAuthorizationService(FarmRepository farms, FieldRepository fields,
+            FarmMembershipRepository memberships, FieldAssignmentRepository assignments, UserRepository users,
+            FieldSecurityEvaluator fieldSecurityEvaluator) {
         this.farms = farms;
         this.fields = fields;
         this.memberships = memberships;
         this.assignments = assignments;
         this.users = users;
+        this.fieldSecurityEvaluator = fieldSecurityEvaluator;
     }
 
     public Field requireReadAccess(String farmId, String fieldId, String uid) {
@@ -66,6 +77,16 @@ public class MonitoringAuthorizationService {
         throw denied(farmId, "OWNER, MANAGER, or an assigned farmer with monitoring permission is required");
     }
 
+    /** Validates a device-bound telemetry write after IoTDeviceService authenticates the registration secret. */
+    public Field requireDeviceWriteAccess(String farmId, String fieldId) {
+        Field field = requireMatchingField(farmId, fieldId);
+        if (fieldSecurityEvaluator == null || !fieldSecurityEvaluator.canDeviceSubmitTelemetry(farmId, fieldId)) {
+            throw new UnauthorizedResourceAccessException("field", field.getFieldId(),
+                    "Device telemetry requires an ACTIVE farm and AUTOMATIC_IOT field");
+        }
+        return field;
+    }
+
     public Farm requireFarmReadAccess(String farmId, String uid) {
         requireActiveAccount(uid);
         Farm farm = farms.findById(farmId).orElseThrow(() -> new FarmNotFoundException(farmId));
@@ -92,6 +113,33 @@ public class MonitoringAuthorizationService {
                 (membership.get().getRole() != FarmRole.OWNER && membership.get().getRole() != FarmRole.MANAGER)) {
             throw denied(farmId, "Active OWNER or MANAGER membership is required");
         }
+    }
+
+    public UnauthorizedResourceAccessException deniedAccess(String resourceId, String message) {
+        return denied(resourceId, message);
+    }
+
+    /**
+     * Resolves the caller's contextual role for a given farm and field (OWNER, MANAGER, OBSERVER, or FARMER).
+     */
+    public String resolveActorRole(String farmId, String fieldId, String uid) {
+        Optional<FarmMembership> membership = memberships.findMembership(farmId, uid);
+        if (membership.isPresent() && membership.get().getStatus() == MembershipStatus.ACTIVE && membership.get().getRole() != null) {
+            return membership.get().getRole().name();
+        }
+        String canonicalFieldId = fieldId;
+        try {
+            Field resolved = requireMatchingField(farmId, fieldId);
+            if (resolved.getFieldId() != null) {
+                canonicalFieldId = resolved.getFieldId();
+            }
+        } catch (Exception ignored) {
+        }
+        FieldAssignment assignment = activeAssignment(canonicalFieldId, farmId, uid);
+        if (assignment != null) {
+            return "FARMER";
+        }
+        return "MEMBER";
     }
 
     private Field requireMatchingField(String farmId, String fieldId) {

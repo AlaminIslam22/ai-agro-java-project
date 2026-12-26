@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useScrollReveal } from '../../hooks/useScrollReveal';
-import paddyHarvestImg from '../../assets/landing/paddy-harvest.jpg';
+import paddyHarvestImg from '../../assets/landing/paddy-harvest.webp';
 
 const PLATFORM_FEATURES = [
   {

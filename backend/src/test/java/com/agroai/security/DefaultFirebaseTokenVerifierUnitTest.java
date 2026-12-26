@@ -45,4 +45,14 @@ class DefaultFirebaseTokenVerifierUnitTest {
         );
         assertEquals("FIREBASE_UNINITIALIZED", ex.getErrorCode());
     }
+
+    @Test
+    @DisplayName("[SECURITY] Mock tokens are rejected by default when allowMockTokens is false")
+    void testMockTokensRejectedByDefault() {
+        FirebaseAuthenticationException ex = assertThrows(
+                FirebaseAuthenticationException.class,
+                () -> verifier.verifyToken("mock.jwt.token.owner")
+        );
+        assertEquals("FIREBASE_UNINITIALIZED", ex.getErrorCode());
+    }
 }

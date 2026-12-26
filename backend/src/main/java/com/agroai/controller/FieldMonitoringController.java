@@ -7,6 +7,7 @@ import com.agroai.dto.SubmitTelemetryRequest;
 import com.agroai.dto.UpdateIrrigationPlanStatusRequest;
 import com.agroai.monitoring.CropImageService;
 import com.agroai.monitoring.ImageStorage;
+import com.agroai.monitoring.MonitoringResponseSanitizer;
 import com.agroai.repository.CursorPage;
 import com.agroai.security.FirebaseUserDetails;
 import com.agroai.security.RequiresRevocationCheck;
@@ -18,6 +19,7 @@ import com.agroai.service.IrrigationPlanningService;
 import com.agroai.service.SoilTelemetryService;
 import jakarta.validation.Valid;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/v1/farms/{farmId}/fields/{fieldId}/monitoring")
@@ -64,21 +67,29 @@ public class FieldMonitoringController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> uploadImage(@PathVariable String farmId,
             @PathVariable String fieldId, @RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "CROP") String category,
+            @RequestParam(required = false) String destination,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.status(201).body(ApiResponse.success(images.upload(farmId, fieldId, user.getUid(), file, category), "Image uploaded"));
+        Map<String, Object> uploaded = MonitoringResponseSanitizer.sanitizeRecord(
+                images.upload(farmId, fieldId, user.getUid(), file, category, destination, idempotencyKey));
+        return ResponseEntity.status(201).body(ApiResponse.success(uploaded, "Image uploaded"));
     }
 
     @GetMapping("/images")
     public ResponseEntity<ApiResponse<CursorPageResponse<Map<String, Object>>>> listImages(@PathVariable String farmId,
             @PathVariable String fieldId, @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer size, @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.ok(ApiResponse.success(response(images.list(farmId, fieldId, user.getUid(), cursor, size), size), "Images retrieved"));
+        return ResponseEntity.ok(ApiResponse.success(
+                response(MonitoringResponseSanitizer.sanitizePage(images.list(farmId, fieldId, user.getUid(), cursor, size)), size),
+                "Images retrieved"));
     }
 
     @GetMapping("/images/{imageId}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getImage(@PathVariable String farmId,
             @PathVariable String fieldId, @PathVariable String imageId, @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.ok(ApiResponse.success(images.get(farmId, fieldId, imageId, user.getUid()), "Image metadata retrieved"));
+        return ResponseEntity.ok(ApiResponse.success(
+                MonitoringResponseSanitizer.sanitizeRecord(images.get(farmId, fieldId, imageId, user.getUid())),
+                "Image metadata retrieved"));
     }
 
     @GetMapping("/images/{imageId}/content")
@@ -102,16 +113,23 @@ public class FieldMonitoringController {
     @PostMapping("/telemetry")
     public ResponseEntity<ApiResponse<Map<String, Object>>> submitTelemetry(@PathVariable String farmId,
             @PathVariable String fieldId, @Valid @RequestBody SubmitTelemetryRequest request,
+            @RequestParam(required = false) String destination,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.status(201).body(ApiResponse.success(telemetry.submit(farmId, fieldId, user.getUid(), request), "Telemetry recorded"));
+        return ResponseEntity.status(201).body(ApiResponse.success(
+                telemetry.submit(farmId, fieldId, user.getUid(), request, destination, idempotencyKey), "Telemetry recorded"));
     }
 
     @RequiresRevocationCheck
     @PostMapping("/telemetry/batch")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> submitTelemetryBatch(@PathVariable String farmId,
             @PathVariable String fieldId, @Valid @RequestBody SubmitTelemetryBatchRequest request,
+            @RequestParam(required = false) String destination,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.status(201).body(ApiResponse.success(telemetry.submitBatch(farmId, fieldId, user.getUid(), request.readings()), "Telemetry batch recorded"));
+        return ResponseEntity.status(201).body(ApiResponse.success(
+                telemetry.submitBatch(farmId, fieldId, user.getUid(), request.readings(), destination, idempotencyKey),
+                "Telemetry batch recorded"));
     }
 
     @GetMapping("/telemetry/latest")
@@ -133,16 +151,23 @@ public class FieldMonitoringController {
     @PostMapping("/disease-analyses")
     public ResponseEntity<ApiResponse<Map<String, Object>>> requestDiseaseAnalysis(@PathVariable String farmId,
             @PathVariable String fieldId, @RequestParam String imageId,
+            @RequestParam(defaultValue = "false") boolean async,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.status(201).body(ApiResponse.success(disease.submit(farmId, fieldId, imageId, user.getUid(), idempotencyKey), "Disease analysis request processed"));
+        Map<String, Object> result = MonitoringResponseSanitizer.sanitizeRecord(
+                disease.submit(farmId, fieldId, imageId, user.getUid(), idempotencyKey, async));
+        int status = async ? 202 : 201;
+        String message = async ? "Disease analysis queued" : "Disease analysis request processed";
+        return ResponseEntity.status(status).body(ApiResponse.success(result, message));
     }
 
     @GetMapping("/disease-analyses")
     public ResponseEntity<ApiResponse<CursorPageResponse<Map<String, Object>>>> listDiseaseAnalyses(@PathVariable String farmId,
             @PathVariable String fieldId, @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer size,
             @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.ok(ApiResponse.success(response(disease.list(farmId, fieldId, user.getUid(), cursor, size), size), "Disease analyses retrieved"));
+        return ResponseEntity.ok(ApiResponse.success(
+                response(MonitoringResponseSanitizer.sanitizePage(disease.list(farmId, fieldId, user.getUid(), cursor, size)), size),
+                "Disease analyses retrieved"));
     }
 
     @GetMapping("/disease-availability")
@@ -154,7 +179,20 @@ public class FieldMonitoringController {
     @GetMapping("/disease-analyses/{analysisId}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getDiseaseAnalysis(@PathVariable String farmId,
             @PathVariable String fieldId, @PathVariable String analysisId, @AuthenticationPrincipal FirebaseUserDetails user) {
-        return ResponseEntity.ok(ApiResponse.success(disease.get(farmId, fieldId, analysisId, user.getUid()), "Disease analysis retrieved"));
+        return ResponseEntity.ok(ApiResponse.success(
+                MonitoringResponseSanitizer.sanitizeRecord(disease.get(farmId, fieldId, analysisId, user.getUid())),
+                "Disease analysis retrieved"));
+    }
+
+    @GetMapping("/disease-analyses/{analysisId}/image")
+    public ResponseEntity<ByteArrayResource> getDiseaseAnalysisImage(@PathVariable String farmId,
+            @PathVariable String fieldId, @PathVariable String analysisId, @AuthenticationPrincipal FirebaseUserDetails user) {
+        ImageStorage.StoredImage image = disease.getAnalysisImage(farmId, fieldId, analysisId, user.getUid());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(new ByteArrayResource(image.content()));
     }
 
     @RequiresRevocationCheck

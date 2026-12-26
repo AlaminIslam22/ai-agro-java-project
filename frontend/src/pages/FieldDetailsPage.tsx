@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useFarm } from '../context/FarmContext';
+import { useAuth } from '../context/AuthContext';
 import { fieldService } from '../services/fieldService';
 import { assignmentService } from '../services/assignmentService';
 import { userService } from '../services/userService';
 import {
   monitoringService,
-  validateCropImageFile,
   type MonitoringRecord,
 } from '../services/monitoringService';
 import type { Field } from '../types/field';
@@ -14,8 +14,10 @@ import type { FieldAssignment } from '../types/assignment';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { DiseaseDetectionCard, formatDiseaseLabel, parseConfidencePercent } from '../components/monitoring/DiseaseDetectionCard';
-import { UnifiedFieldIntelligencePanel } from '../components/monitoring/UnifiedFieldIntelligencePanel';
-import { FieldHistoryTabs } from '../components/monitoring/FieldHistoryTabs';
+import { FieldMonitoringActionsBar } from '../components/monitoring/FieldMonitoringActionsBar';
+import { FieldDemoTelemetryPanel } from '../components/monitoring/FieldDemoTelemetryPanel';
+import { IoTDeviceConnectionPanel } from '../components/monitoring/IoTDeviceConnectionPanel';
+import type { IoTProvisioning } from '../services/iotService';
 import {
   buildFieldDecisionRow,
   extractTelemetry8Parameters,
@@ -23,13 +25,26 @@ import {
   getMonitoringState,
   type Telemetry8Param,
 } from '../utils/farmAiInsights';
-import { getApiErrorMessage } from '../utils/apiError';
+import {
+  applyTimeoutState,
+  getAnalysisOutcomeKind,
+  isAnalysisInFlight,
+  isAnalysisTerminal,
+  shouldAcceptPollResponse,
+} from '../utils/analysisPollingState';
 
 export const FieldDetailsPage: React.FC = () => {
   const { fieldId } = useParams<{ fieldId: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+  const [provisioning, setProvisioning] = useState<IoTProvisioning | undefined>(
+    () => (location.state as { iotProvisioning?: IoTProvisioning } | null)?.iotProvisioning
+  );
   const { activeFarm } = useFarm();
 
   const [field, setField] = useState<Field | null>(null);
+  const [farmFields, setFarmFields] = useState<Field[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,33 +56,24 @@ export const FieldDetailsPage: React.FC = () => {
   // Telemetry & AI state
   const [telemetryReadings, setTelemetryReadings] = useState<MonitoringRecord[]>([]);
   const [latestAnalysis, setLatestAnalysis] = useState<MonitoringRecord | null>(null);
-  const [historicalAnalyses, setHistoricalAnalyses] = useState<MonitoringRecord[]>([]);
   const [latestDiseaseAnalysis, setLatestDiseaseAnalysis] = useState<MonitoringRecord | null>(null);
   const [diseaseAnalyses, setDiseaseAnalyses] = useState<MonitoringRecord[]>([]);
   const [researchBusy, setResearchBusy] = useState(false);
-  const [selectedAnalysisDetail, setSelectedAnalysisDetail] = useState<MonitoringRecord | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
+  const pollCountRef = useRef<number>(0);
+  const pollSessionRef = useRef<number>(0);
+  const pollTimedOutRef = useRef<boolean>(false);
 
-  // Diagnostic & operational sub-panel states (preserving existing functionality)
-  const [activeTab, setActiveTab] = useState<'overview' | 'operations' | 'history'>('overview');
-  const [opMessage, setOpMessage] = useState('');
-  const [opBusy, setOpBusy] = useState(false);
   const [modelAvailability, setModelAvailability] = useState<MonitoringRecord | null>(null);
-  const [cropFile, setCropFile] = useState<File | null>(null);
-  const [cropPreview, setCropPreview] = useState('');
-  const [manualTelemetryValue, setManualTelemetryValue] = useState('');
-  const [manualMeasurementType, setManualMeasurementType] = useState('SOIL_MOISTURE');
-  const [imagesList, setImagesList] = useState<MonitoringRecord[]>([]);
-  const [irrigationPlans, setIrrigationPlans] = useState<MonitoringRecord[]>([]);
-  const [activityHistory, setActivityHistory] = useState<MonitoringRecord[]>([]);
 
   // 1. Load Field Information
   useEffect(() => {
     if (!activeFarm || !fieldId) return;
 
     let mounted = true;
+    setField(null);
     async function loadField() {
       setLoading(true);
       setError(null);
@@ -88,6 +94,12 @@ export const FieldDetailsPage: React.FC = () => {
     }
 
     loadField();
+    fieldService
+      .fetchFields(activeFarm.farmId)
+      .then((res) => {
+        if (mounted) setFarmFields(res.data || []);
+      })
+      .catch(() => {});
     return () => {
       mounted = false;
     };
@@ -98,6 +110,8 @@ export const FieldDetailsPage: React.FC = () => {
     if (!activeFarm || !fieldId) return;
 
     let mounted = true;
+    setActiveAssignment(null);
+    setFarmerDisplayName(null);
     async function loadTenure() {
       setLoadingAssignment(true);
       try {
@@ -143,39 +157,40 @@ export const FieldDetailsPage: React.FC = () => {
     };
   }, [activeFarm, fieldId]);
 
+  const monitoringReqSeqRef = useRef(0);
+
   // 3. Load Telemetry, Latest Analysis & Diagnostic History
   const loadMonitoringData = useCallback(async () => {
     if (!activeFarm || !fieldId) return;
 
+    const seq = ++monitoringReqSeqRef.current;
+    pollSessionRef.current++;
+    setTelemetryReadings([]);
+    setLatestAnalysis(null);
+    setLatestDiseaseAnalysis(null);
+    setDiseaseAnalyses([]);
+    setModelAvailability(null);
     setLoadingAi(true);
     try {
-      const [telemetryResp, agriResp, diseaseResp, availabilityResp, imagesResp, plansResp, historyResp] =
+      const [telemetryResp, agriResp, diseaseResp, availabilityResp] =
         await Promise.all([
           monitoringService.telemetry(activeFarm.farmId, fieldId).catch(() => ({ data: [] })),
           monitoringService
-            .listAgriculturalAnalyses(activeFarm.farmId, fieldId, null, 10)
-            .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } })),
+            .listAgriculturalAnalyses(activeFarm.farmId, fieldId, null, 1)
+            .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 1 } })),
           monitoringService
             .analyses(activeFarm.farmId, fieldId, null, 10)
             .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } })),
           monitoringService
             .diseaseAvailability(activeFarm.farmId, fieldId)
             .catch(() => ({ data: null })),
-          monitoringService
-            .listImages(activeFarm.farmId, fieldId, null, 10)
-            .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } })),
-          monitoringService
-            .irrigationPlans(activeFarm.farmId, fieldId, null, 10)
-            .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } })),
-          monitoringService
-            .history(activeFarm.farmId, fieldId, undefined, undefined)
-            .catch(() => ({ data: { items: [], nextCursor: null, hasNext: false, pageSize: 10 } })),
         ]);
+
+      if (seq !== monitoringReqSeqRef.current) return;
 
       setTelemetryReadings(telemetryResp.data || []);
 
       const analysesList = agriResp.data?.items || [];
-      setHistoricalAnalyses(analysesList);
       if (analysesList.length > 0) {
         setLatestAnalysis(analysesList[0]);
       } else {
@@ -187,13 +202,14 @@ export const FieldDetailsPage: React.FC = () => {
       setLatestDiseaseAnalysis(diseaseList.length > 0 ? diseaseList[0] : null);
 
       setModelAvailability(availabilityResp.data || null);
-      setImagesList(imagesResp.data?.items || []);
-      setIrrigationPlans(plansResp.data?.items || []);
-      setActivityHistory(historyResp.data?.items || []);
     } catch (err: unknown) {
-      console.warn('Could not load telemetry/analyses for field:', err);
+      if (seq === monitoringReqSeqRef.current) {
+        console.warn('Could not load telemetry/analyses for field:', err);
+      }
     } finally {
-      setLoadingAi(false);
+      if (seq === monitoringReqSeqRef.current) {
+        setLoadingAi(false);
+      }
     }
   }, [activeFarm, fieldId]);
 
@@ -201,53 +217,82 @@ export const FieldDetailsPage: React.FC = () => {
     loadMonitoringData();
   }, [loadMonitoringData]);
 
-  // 4. In-Flight AI Lifecycle Auto-Polling (2.5s)
+  // 4. In-Flight AI Lifecycle Auto-Polling (2.5s, max 5 min, backoff after 50 s)
   useEffect(() => {
     if (!latestAnalysis || !activeFarm || !fieldId) return;
 
-    const rawStatus = String(latestAnalysis.status || '').toUpperCase();
-    const rawTabularStatus = String(latestAnalysis.tabularStatus || '').toUpperCase();
-    const isInFlight =
-      rawStatus === 'PENDING' ||
-      rawStatus === 'PROCESSING' ||
-      rawTabularStatus === 'PENDING' ||
-      rawTabularStatus === 'PROCESSING';
+    const isInFlight = isAnalysisInFlight(latestAnalysis);
+    let cancelled = false;
 
     if (isInFlight) {
+      pollTimedOutRef.current = false;
+      const sessionId = ++pollSessionRef.current;
       setIsPolling(true);
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      pollCountRef.current = 0;
 
-      pollTimerRef.current = window.setInterval(async () => {
-        try {
-          const resp = await monitoringService.listAgriculturalAnalyses(
-            activeFarm.farmId,
-            fieldId,
-            null,
-            1
-          );
-          const newest = resp.data?.items?.[0];
-          if (newest) {
-            setLatestAnalysis(newest);
-            const status = String(newest.status || '').toUpperCase();
-            const tabStatus = String(newest.tabularStatus || '').toUpperCase();
-            const done =
-              (status === 'COMPLETED' && tabStatus !== 'PENDING' && tabStatus !== 'PROCESSING') ||
-              status === 'FAILED' ||
-              status === 'INSUFFICIENT_DATA';
-            if (done) {
-              if (pollTimerRef.current) {
-                clearInterval(pollTimerRef.current);
-                pollTimerRef.current = null;
-              }
-              setIsPolling(false);
-              // Refresh full monitoring list once terminal state reached
-              loadMonitoringData();
-            }
+      // Poll at 2.5 s for the first 20 ticks (~50 s), then back off to 5 s.
+      // Hard-stop after 120 ticks at 5 s each (10 min total worst case).
+      const MAX_FAST_TICKS = 20;
+      const MAX_TOTAL_TICKS = 120;
+
+      const scheduleTick = (intervalMs: number) => {
+        pollTimerRef.current = window.setInterval(async () => {
+          if (cancelled || pollTimedOutRef.current) return;
+          pollCountRef.current += 1;
+
+          // Switch to slow interval after fast phase
+          if (pollCountRef.current === MAX_FAST_TICKS && pollTimerRef.current !== null) {
+            clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+            scheduleTick(5000);
+            return;
           }
-        } catch {
-          // Keep polling silently or let interval retry
-        }
-      }, 2500);
+
+          // Hard limit: mark TIMEOUT after max ticks
+          if (pollCountRef.current > MAX_TOTAL_TICKS) {
+            cancelled = true;
+            pollTimedOutRef.current = true;
+            if (pollTimerRef.current) {
+              clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            setIsPolling(false);
+            setLatestAnalysis(applyTimeoutState);
+            return;
+          }
+
+          try {
+            const resp = await monitoringService.listAgriculturalAnalyses(
+              activeFarm.farmId,
+              fieldId,
+              null,
+              1
+            );
+            if (!shouldAcceptPollResponse(cancelled, pollTimedOutRef.current, sessionId, pollSessionRef.current)) {
+              return;
+            }
+            const newest = resp.data?.items?.[0];
+            if (newest) {
+              setLatestAnalysis(newest);
+              if (isAnalysisTerminal(newest)) {
+                cancelled = true;
+                if (pollTimerRef.current) {
+                  clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+                setIsPolling(false);
+                // Refresh full monitoring list once terminal state reached
+                loadMonitoringData();
+              }
+            }
+          } catch {
+            // Keep polling silently or let interval retry
+          }
+        }, intervalMs);
+      };
+
+      scheduleTick(2500);
     } else {
       setIsPolling(false);
       if (pollTimerRef.current) {
@@ -257,6 +302,7 @@ export const FieldDetailsPage: React.FC = () => {
     }
 
     return () => {
+      cancelled = true;
       if (pollTimerRef.current) {
         clearInterval(pollTimerRef.current);
         pollTimerRef.current = null;
@@ -264,81 +310,9 @@ export const FieldDetailsPage: React.FC = () => {
     };
   }, [latestAnalysis, activeFarm, fieldId, loadMonitoringData]);
 
-  // Cleanup object preview URL on unmount
-  useEffect(() => {
-    return () => {
-      if (cropPreview) URL.revokeObjectURL(cropPreview);
-    };
-  }, [cropPreview]);
-
-  // Operational Action Handlers (Upload image, manual telemetry, plans)
-  const runOperation = async (action: () => Promise<unknown>, successMsg: string) => {
-    setOpBusy(true);
-    setOpMessage('');
-    try {
-      await action();
-      await loadMonitoringData();
-      setOpMessage(successMsg);
-    } catch (err: unknown) {
-      setOpMessage(getApiErrorMessage(err, 'Operation failed'));
-    } finally {
-      setOpBusy(false);
-    }
-  };
-
-  const handleUploadCropImage = async () => {
-    if (!cropFile || !activeFarm || !fieldId) return;
-    setOpBusy(true);
-    setOpMessage('');
-    try {
-      const uploaded = await monitoringService.uploadImage(activeFarm.farmId, fieldId, cropFile);
-      const imgId = String(uploaded.data?.imageId || uploaded.data?.id || '');
-      if (imgId) {
-        const result = await monitoringService.analyzeDisease(activeFarm.farmId, fieldId, imgId);
-        const status = String(result.data?.status || 'UNKNOWN');
-        setOpMessage(
-          status === 'MODEL_UNAVAILABLE'
-            ? 'Crop image uploaded. Disease detection is MODEL_UNAVAILABLE (no diagnosis fabricated).'
-            : `Analysis status: ${status}`
-        );
-      }
-      setCropFile(null);
-      setCropPreview('');
-      await loadMonitoringData();
-    } catch (err: unknown) {
-      setOpMessage(getApiErrorMessage(err, 'Image processing failed'));
-    } finally {
-      setOpBusy(false);
-    }
-  };
-
-  const handleManualTelemetry = async () => {
-    if (!manualTelemetryValue || !activeFarm || !fieldId) return;
-    const num = Number(manualTelemetryValue);
-    if (isNaN(num)) {
-      setOpMessage('Please enter a valid numeric value');
-      return;
-    }
-    const def = extractTelemetry8Parameters([]).find((p) => p.key === manualMeasurementType);
-    // Backend SoilTelemetryService expects 'C' rather than display symbol '°C' for temperature types.
-    const rawUnit = def?.unit || '%';
-    const apiUnit = rawUnit === '°C' ? 'C' : rawUnit;
-    await runOperation(
-      () =>
-        monitoringService.submitTelemetry(activeFarm.farmId, fieldId, {
-          measurementType: manualMeasurementType,
-          value: num,
-          unit: apiUnit,
-          observedAt: new Date().toISOString(),
-          source: 'MANUAL',
-        }),
-      `Recorded manual ${manualMeasurementType} reading: ${num} ${rawUnit}`
-    );
-    setManualTelemetryValue('');
-  };
-
   // Derive Data Models
   const decisionModel = field ? buildFieldDecisionRow(field, latestAnalysis || undefined) : null;
+  const analysisOutcome = getAnalysisOutcomeKind(latestAnalysis);
   const telemetry8Params = extractTelemetry8Parameters(telemetryReadings);
   const monitoringState = getMonitoringState(
     telemetryReadings,
@@ -416,7 +390,22 @@ export const FieldDetailsPage: React.FC = () => {
           <span className="text-on-surface font-bold truncate max-w-[200px] sm:max-w-xs">{field.name}</span>
         </nav>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {farmFields.length > 1 && (
+            <select
+              id="default-field-switcher"
+              aria-label="Switch Field"
+              value={field.fieldId}
+              onChange={(e) => navigate(`/dashboard/fields/${encodeURIComponent(e.target.value)}`)}
+              className="h-8 px-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-xs font-semibold text-on-surface cursor-pointer"
+            >
+              {farmFields.map((f) => (
+                <option key={f.fieldId} value={f.fieldId}>
+                  {f.name} ({f.cropType})
+                </option>
+              ))}
+            </select>
+          )}
           {/* Monitoring State Pill */}
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide border ${
@@ -462,6 +451,25 @@ export const FieldDetailsPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {/* 1B. FIELD-SPECIFIC MONITORING NAVIGATION ACTIONS */}
+      <FieldMonitoringActionsBar
+        role="owner"
+        fieldId={field.fieldId}
+        farmId={activeFarm.farmId}
+      />
+
+      {field.source === 'AUTOMATIC_IOT' && <IoTDeviceConnectionPanel
+        key={field.fieldId}
+        farmId={activeFarm.farmId}
+        fieldId={field.fieldId}
+        initialProvisioning={provisioning}
+        canManage={user?.activeRoles?.includes('FARM_OWNER') ?? false}
+        onProvisioningDismiss={() => {
+          setProvisioning(undefined);
+          navigate(location.pathname, { replace: true, state: null });
+        }}
+      />}
 
       {/* 2. FIELD ZONE HEADER & TENURE HERO (2 COLUMNS ON DESKTOP) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -594,7 +602,7 @@ export const FieldDetailsPage: React.FC = () => {
                   This field sector currently has no active tenure manager assigned.
                 </p>
                 <Link
-                  to="/dashboard/assignments/new"
+                  to={`/dashboard/assignments/new?fieldId=${encodeURIComponent(field.fieldId)}`}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors shadow-sm"
                 >
                   <span className="material-symbols-outlined text-[15px]">person_add</span>
@@ -632,6 +640,109 @@ export const FieldDetailsPage: React.FC = () => {
           <span className="text-[11px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-200 text-amber-900">
             PROCESSING
           </span>
+        </div>
+      )}
+
+      {/* 3B. DEDICATED ANALYSIS POLLING TIMEOUT CARD */}
+      {!isPolling && analysisOutcome === 'TIMEOUT' && (
+        <div
+          role="alert"
+          data-testid="analysis-timeout-card"
+          className="p-4 rounded-xl bg-orange-50 border border-orange-300 text-orange-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-orange-600 mt-0.5">
+              hourglass_disabled
+            </span>
+            <div className="space-y-1">
+              <div className="font-bold flex items-center gap-2">
+                <span>Analysis Status Polling Timed Out</span>
+                <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-orange-200 text-orange-900">
+                  TIMEOUT
+                </span>
+              </div>
+              <p className="text-orange-900/90 leading-relaxed">
+                Live status polling stopped after reaching the maximum wait limit. The analysis job on the
+                server has not been marked failed or completed and may still finish in the background.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={loadingAi}
+            onClick={() => {
+              pollTimedOutRef.current = false;
+              loadMonitoringData();
+            }}
+            className="shrink-0 px-3.5 py-2 rounded-lg bg-orange-600 text-white font-bold text-xs hover:bg-orange-700 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[15px]">refresh</span>
+            <span>Check Status</span>
+          </button>
+        </div>
+      )}
+
+      {!isPolling && analysisOutcome === 'INSUFFICIENT_DATA' && (
+        <div
+          role="status"
+          data-testid="analysis-insufficient-data-card"
+          className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5 shadow-sm"
+        >
+          <span className="material-symbols-outlined text-[20px] text-amber-600 mt-0.5">info</span>
+          <div className="space-y-1">
+            <div className="font-bold">INSUFFICIENT_DATA — no prediction generated</div>
+            <p className="text-amber-900/90">
+              Fresh, valid real measurements required by the eight-input model are missing. Demo values are not used for field decisions.
+            </p>
+            {Array.isArray(latestAnalysis?.missingMeasurements) && latestAnalysis.missingMeasurements.length > 0 && (
+              <p className="text-amber-900/90">
+                Missing: {latestAnalysis.missingMeasurements.map(String).join(', ')}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3C. DISTINCT BACKEND / AI FAILURE CARD */}
+      {!isPolling && (analysisOutcome === 'BACKEND_FAILURE' || analysisOutcome === 'AI_FAILURE') && (
+        <div
+          role="alert"
+          data-testid="analysis-failure-card"
+          className="p-4 rounded-xl bg-red-50 border border-red-300 text-red-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-red-600 mt-0.5">error</span>
+            <div className="space-y-1">
+              <div className="font-bold flex items-center gap-2">
+                <span>
+                  {analysisOutcome === 'AI_FAILURE'
+                    ? 'AI Model Inference Failed'
+                    : 'Backend Analysis Request Failed'}
+                </span>
+                <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-red-200 text-red-900">
+                  {analysisOutcome === 'AI_FAILURE' ? 'AI FAILURE' : 'BACKEND FAILURE'}
+                </span>
+              </div>
+              <p className="text-red-900/90">
+                {String(
+                  latestAnalysis?.errorMessage ||
+                    latestAnalysis?.tabularErrorMessage ||
+                    (analysisOutcome === 'AI_FAILURE'
+                      ? 'The AI inference service could not complete this evaluation.'
+                      : 'The backend service encountered an error while processing this analysis.')
+                )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={loadingAi}
+            onClick={() => loadMonitoringData()}
+            className="shrink-0 px-3.5 py-2 rounded-lg bg-red-600 text-white font-bold text-xs hover:bg-red-700 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[15px]">refresh</span>
+            <span>Refresh</span>
+          </button>
         </div>
       )}
 
@@ -859,6 +970,14 @@ export const FieldDetailsPage: React.FC = () => {
                         <span className="text-[11px] text-on-surface-variant">
                           {item.createdAt ? new Date(String(item.createdAt)).toLocaleString() : ''}
                         </span>
+                        <Link
+                          to={`/dashboard/fields/${encodeURIComponent(field.fieldId)}/disease-detections/${encodeURIComponent(
+                            String(item.analysisId || item.id)
+                          )}`}
+                          className="px-2.5 py-0.5 rounded bg-primary/10 text-primary font-bold text-[11px] no-underline hover:bg-primary/20"
+                        >
+                          View Details
+                        </Link>
                       </div>
                     </div>
                   );
@@ -902,7 +1021,15 @@ export const FieldDetailsPage: React.FC = () => {
         )}
       </section>
 
-      {/* 6. FIELD TELEMETRY MATRIX (8 IN-SITU MEASUREMENTS) */}
+      {field.source === 'AUTOMATIC_IOT' && (
+        <FieldDemoTelemetryPanel
+          key={`demo-telemetry-${field.fieldId}`}
+          farmId={field.farmId}
+          fieldId={field.fieldId}
+        />
+      )}
+
+      {/* 6. FIELD TELEMETRY MATRIX (8 IN-SITU MEASUREMENTS; PERSISTED DATA ONLY) */}
       <section aria-labelledby="telemetry-matrix-heading" className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -969,424 +1096,6 @@ export const FieldDetailsPage: React.FC = () => {
           ))}
         </div>
       </section>
-
-      {/* 7. DIAGNOSTIC WORKFLOWS, HISTORICAL ANALYSES & OPERATIONAL TOOLS TABS */}
-      <section className="bg-surface-container-lowest rounded-2xl border border-outline-variant/30 shadow-sm overflow-hidden">
-        {/* Navigation Tabs */}
-        <div className="flex border-b border-outline-variant/30 bg-surface-container-low/50 px-6 pt-3">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === 'overview'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">history_edu</span>
-            <span>Evaluation History ({historicalAnalyses.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('operations')}
-            className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === 'operations'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">tune</span>
-            <span>Field Diagnostics & Operations</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === 'history'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">list_alt</span>
-            <span>Field Activity Log ({activityHistory.length})</span>
-          </button>
-        </div>
-
-        <div className="p-6">
-          {/* TAB 1: EVALUATION HISTORY */}
-          {activeTab === 'overview' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-on-surface">
-                    Historical Agricultural AI Evaluations
-                  </h3>
-                  <p className="text-xs text-on-surface-variant mt-0.5">
-                    Chronological audit trail of evidence summaries and tabular AI inferences for this field.
-                  </p>
-                </div>
-                <button
-                  disabled={opBusy}
-                  onClick={() =>
-                    runOperation(
-                      () => monitoringService.createAnalysis(activeFarm.farmId, field.fieldId),
-                      'Triggered new agricultural evaluation.'
-                    )
-                  }
-                  className="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  <span className="material-symbols-outlined text-[16px]">play_arrow</span>
-                  <span>Trigger New Evaluation</span>
-                </button>
-              </div>
-
-              {historicalAnalyses.length === 0 ? (
-                <div className="py-10 text-center text-xs text-on-surface-variant bg-surface-container-low/40 rounded-xl">
-                  No historical AI evaluations recorded yet for this field sector.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {historicalAnalyses.map((item, idx) => (
-                    <div
-                      key={String(item.analysisId || item.id || idx)}
-                      className={`p-4 rounded-xl border transition-colors ${
-                        idx === 0
-                          ? 'border-primary/40 bg-primary/5 shadow-sm'
-                          : 'border-outline-variant/30 bg-surface-container-low/40'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-xs text-on-surface">
-                            {idx === 0 ? '★ Latest Decision' : `Decision #${historicalAnalyses.length - idx}`}
-                          </span>
-                          <StatusBadge status={String(item.status || 'COMPLETED')} />
-                        </div>
-                        <span className="text-[11px] text-on-surface-variant">
-                          {item.createdAt ? new Date(String(item.createdAt)).toLocaleString() : 'N/A'}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-2 text-xs">
-                        <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant/20">
-                          <span className="text-[10px] text-on-surface-variant uppercase font-semibold">Water Need</span>
-                          <div className="font-bold text-on-surface">
-                            {String(item.predictedWaterNeed || item.waterNeed || item.water_need || '—')}
-                          </div>
-                        </div>
-
-                        <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant/20">
-                          <span className="text-[10px] text-on-surface-variant uppercase font-semibold">Field Status</span>
-                          <div className="font-bold text-on-surface">
-                            {String(item.predictedFieldStatus || item.fieldStatus || item.field_status || '—')}
-                          </div>
-                        </div>
-
-                        <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant/20">
-                          <span className="text-[10px] text-on-surface-variant uppercase font-semibold">Optimal Crop</span>
-                          <div className="font-bold text-primary capitalize">
-                            {String(item.recommendedCrop || item.recommended_crop || item.optimalCrop || '—')}
-                          </div>
-                        </div>
-
-                        <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant/20">
-                          <span className="text-[10px] text-on-surface-variant uppercase font-semibold">Disease</span>
-                          <div className="font-bold text-on-surface-variant">
-                            {diseaseAnalyses[0]?.status === 'COMPLETED' && (diseaseAnalyses[0]?.diseaseName || diseaseAnalyses[0]?.predictedClass)
-                              ? String(diseaseAnalyses[0].diseaseName || diseaseAnalyses[0].predictedClass).replace(/_/g, ' ')
-                              : item.diseaseDetectionStatus && item.diseaseDetectionStatus !== 'MODEL_UNAVAILABLE'
-                                ? String(item.diseaseDetectionStatus)
-                                : modelAvailability?.available
-                                  ? 'AVAILABLE'
-                                  : String(item.diseaseDetectionStatus || 'MODEL_UNAVAILABLE')}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 text-xs">
-                        <span className="font-mono text-[11px] text-on-surface-variant">
-                          ID: {String(item.analysisId || item.id)}
-                        </span>
-                        <button
-                          onClick={() =>
-                            setSelectedAnalysisDetail((prev) =>
-                              prev?.analysisId === item.analysisId ? null : item
-                            )
-                          }
-                          className="text-primary font-bold hover:underline flex items-center gap-1"
-                        >
-                          <span>{selectedAnalysisDetail?.analysisId === item.analysisId ? 'Hide Payload' : 'Inspect Payload'}</span>
-                          <span className="material-symbols-outlined text-[14px]">
-                            {selectedAnalysisDetail?.analysisId === item.analysisId ? 'expand_less' : 'expand_more'}
-                          </span>
-                        </button>
-                      </div>
-
-                      {selectedAnalysisDetail?.analysisId === item.analysisId && (
-                        <pre className="mt-3 p-3 bg-surface-container-lowest text-on-surface text-[11px] font-mono rounded-lg border border-outline-variant/30 overflow-x-auto max-h-60">
-                          {JSON.stringify(selectedAnalysisDetail, null, 2)}
-                        </pre>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: FIELD DIAGNOSTICS & OPERATIONS (Preserving image upload, manual telemetry, irrigation plans) */}
-          {activeTab === 'operations' && (
-            <div className="space-y-6">
-              {opMessage && (
-                <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs font-semibold text-primary">
-                  {opMessage}
-                </div>
-              )}
-
-              {/* Disease Model Availability Badge */}
-              <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px] text-primary">biotech</span>
-                  <span>
-                    <strong>Disease Inference Model Status:</strong>{' '}
-                    {String(modelAvailability?.status || 'MODEL_UNAVAILABLE')}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-on-surface-variant">
-                  {String(modelAvailability?.message || 'Production fail-closed')}
-                </span>
-              </div>
-
-              {/* Crop Leaf Diagnostics Image Upload */}
-              <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface-container-low/30 space-y-3">
-                <h4 className="font-semibold text-xs text-on-surface flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px]">photo_camera</span>
-                  <span>Crop Foliar Inspection (Image Upload)</span>
-                </h4>
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    aria-label="Upload foliar inspection image"
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    onChange={(e) => {
-                      const candidate = e.target.files?.[0] || null;
-                      if (!candidate) {
-                        setCropFile(null);
-                        setCropPreview('');
-                        return;
-                      }
-                      const valMsg = validateCropImageFile(candidate);
-                      if (valMsg) {
-                        setOpMessage(valMsg);
-                        setCropFile(null);
-                        setCropPreview('');
-                        return;
-                      }
-                      setCropFile(candidate);
-                      setCropPreview(URL.createObjectURL(candidate));
-                    }}
-                    className="text-xs text-on-surface-variant file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-on-primary hover:file:bg-primary-container cursor-pointer"
-                  />
-                  <button
-                    disabled={opBusy || !cropFile}
-                    onClick={handleUploadCropImage}
-                    className="px-4 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container disabled:opacity-50"
-                  >
-                    Upload and Check Model Status
-                  </button>
-                </div>
-                {cropPreview && (
-                  <img
-                    src={cropPreview}
-                    alt="Upload preview"
-                    className="w-40 h-28 object-cover rounded-lg border border-outline-variant/40 mt-2"
-                  />
-                )}
-
-                {imagesList.length > 0 && (
-                  <div className="pt-2">
-                    <span className="text-[11px] font-bold text-on-surface-variant block mb-1.5">
-                      Uploaded Field Images ({imagesList.length}):
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {imagesList.map((img) => (
-                        <div
-                          key={String(img.id || img.imageId)}
-                          className="px-2.5 py-1 rounded bg-surface-container-lowest border border-outline-variant/30 text-[11px] flex items-center gap-2"
-                        >
-                          <span className="material-symbols-outlined text-[14px] text-primary">image</span>
-                          <span className="font-mono truncate max-w-[140px]">
-                            {String(img.originalFilename || img.imageId || img.id)}
-                          </span>
-                          <span className="text-on-surface-variant">({String(img.processingStatus || 'UPLOADED')})</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Manual In-Situ Telemetry Entry */}
-              <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface-container-low/30 space-y-3">
-                <h4 className="font-semibold text-xs text-on-surface flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px]">edit_note</span>
-                  <span>Record In-Situ Sensor Probe Reading</span>
-                </h4>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <select
-                    value={manualMeasurementType}
-                    onChange={(e) => setManualMeasurementType(e.target.value)}
-                    className="h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-semibold text-on-surface text-xs"
-                  >
-                    <option value="SOIL_MOISTURE">Soil Moisture (%)</option>
-                    <option value="AIR_TEMPERATURE">Air Temperature (°C)</option>
-                    <option value="RELATIVE_HUMIDITY">Relative Humidity (%)</option>
-                    <option value="SOIL_PH">Soil pH (pH)</option>
-                    <option value="NITROGEN">Nitrogen (mg/kg)</option>
-                    <option value="PHOSPHORUS">Phosphorus (mg/kg)</option>
-                    <option value="POTASSIUM">Potassium (mg/kg)</option>
-                    <option value="RAINFALL">Rainfall (mm)</option>
-                  </select>
-                  <input
-                    type="number"
-                    step="0.1"
-                    placeholder="Enter measurement value..."
-                    value={manualTelemetryValue}
-                    onChange={(e) => setManualTelemetryValue(e.target.value)}
-                    className="h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/40 font-semibold text-on-surface text-xs w-48"
-                  />
-                  <button
-                    disabled={opBusy || manualTelemetryValue === ''}
-                    onClick={handleManualTelemetry}
-                    className="h-9 px-4 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container disabled:opacity-50"
-                  >
-                    Save Reading
-                  </button>
-                </div>
-              </div>
-
-              {/* Irrigation Plans Management */}
-              <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface-container-low/30 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-semibold text-xs text-on-surface flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[16px]">water</span>
-                    <span>Irrigation Plans ({irrigationPlans.length})</span>
-                  </h4>
-                  <button
-                    disabled={opBusy}
-                    onClick={() =>
-                      runOperation(
-                        () => monitoringService.createIrrigationPlan(activeFarm.farmId, field.fieldId),
-                        'Irrigation plan created.'
-                      )
-                    }
-                    className="px-3 py-1 rounded-lg bg-secondary text-on-secondary text-xs font-bold hover:bg-secondary-container hover:text-on-secondary-container transition-colors disabled:opacity-50"
-                  >
-                    Generate Irrigation Plan
-                  </button>
-                </div>
-
-                {irrigationPlans.length === 0 ? (
-                  <p className="text-xs text-on-surface-variant">No irrigation plans currently active.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {irrigationPlans.map((p) => (
-                      <div
-                        key={String(p.planId || p.id)}
-                        className="p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-on-surface">{String(p.recommendationStatus || 'DRAFT')}</span>
-                          <span className="mx-2 text-on-surface-variant">•</span>
-                          <span className="text-on-surface-variant">{String(p.rationale || 'Regular cycle')}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <StatusBadge status={String(p.status || 'DRAFT')} />
-                          {p.status === 'DRAFT' && (
-                            <button
-                              disabled={opBusy}
-                              onClick={() =>
-                                runOperation(
-                                  () =>
-                                    monitoringService.updatePlanStatus(
-                                      activeFarm.farmId,
-                                      field.fieldId,
-                                      String(p.planId || p.id),
-                                      'SCHEDULED'
-                                    ),
-                                  'Marked plan scheduled.'
-                                )
-                              }
-                              className="px-2 py-0.5 rounded bg-primary/10 text-primary text-[11px] font-bold"
-                            >
-                              Schedule
-                            </button>
-                          )}
-                          {p.status === 'SCHEDULED' && (
-                            <button
-                              disabled={opBusy}
-                              onClick={() =>
-                                runOperation(
-                                  () =>
-                                    monitoringService.updatePlanStatus(
-                                      activeFarm.farmId,
-                                      field.fieldId,
-                                      String(p.planId || p.id),
-                                      'COMPLETED'
-                                    ),
-                                  'Marked plan completed.'
-                                )
-                              }
-                              className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold"
-                            >
-                              Complete
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: ACTIVITY LOG */}
-          {activeTab === 'history' && (
-            <div className="space-y-3">
-              <h3 className="text-sm font-bold text-on-surface mb-2">
-                Field Activity Audit Trail
-              </h3>
-              {activityHistory.length === 0 ? (
-                <p className="text-xs text-on-surface-variant">No activity logged for this field.</p>
-              ) : (
-                <div className="space-y-2">
-                  {activityHistory.map((act) => (
-                    <div
-                      key={String(act.activityId || act.id || act.eventId)}
-                      className="p-3 rounded-lg bg-surface-container-low/40 border border-outline-variant/20 flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="material-symbols-outlined text-[16px] text-primary">circle</span>
-                        <span className="font-bold text-on-surface">{String(act.eventType)}</span>
-                      </div>
-                      <span className="text-on-surface-variant text-[11px]">
-                        {act.createdAt ? new Date(String(act.createdAt)).toLocaleString() : 'Recent'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {activeFarm?.farmId && field?.fieldId && (
-        <section className="space-y-4">
-          <UnifiedFieldIntelligencePanel farmId={activeFarm.farmId} fieldId={field.fieldId} />
-          <FieldHistoryTabs farmId={activeFarm.farmId} fieldId={field.fieldId} />
-        </section>
-      )}
     </div>
   );
 };

@@ -24,20 +24,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Firestore adapter with bounded cursor reads and an in-memory dev/test implementation. */
 @Repository
 public class FirestoreFieldMonitoringRepository implements FieldMonitoringRepository {
     private static final Logger log = LoggerFactory.getLogger(FirestoreFieldMonitoringRepository.class);
+    private static final long FIRESTORE_TIMEOUT_SECONDS = 15L;
     private static final String ACTIVITY = "field_activity";
-    private static final List<String> ALLOWED_COLLECTIONS = List.of("field_images", "soil_telemetry", "ai_analysis_results", "irrigation_plans", "disease_research_reports");
+    private static final List<String> ALLOWED_COLLECTIONS = List.of("field_images", "field_upload_history", "soil_telemetry", "ai_analysis_results", "irrigation_plans", "disease_research_reports");
     private final FirebaseConfig firebaseConfig;
     private final Map<String, Map<String, Map<String, Object>>> memory = new ConcurrentHashMap<>();
 
     public FirestoreFieldMonitoringRepository(FirebaseConfig firebaseConfig) { this.firebaseConfig = firebaseConfig; }
 
     @Override
-    public synchronized void createWithActivity(String collection, String id, Map<String, Object> document, Map<String, Object> activity) {
+    public void createWithActivity(String collection, String id, Map<String, Object> document, Map<String, Object> activity) {
         ensureCollection(collection);
         if (firebaseConfig.isInitialized()) {
             try {
@@ -46,21 +49,23 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 batch.create(db.collection(collection).document(id), document);
                 String eventId = String.valueOf(activity.get("eventId"));
                 batch.create(db.collection(ACTIVITY).document(eventId), activity);
-                batch.commit().get();
+                batch.commit().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Unable to persist monitoring record", e);
             }
         } else {
-            Map<String, Map<String, Object>> records = memory.computeIfAbsent(collection, ignored -> new ConcurrentHashMap<>());
-            if (records.containsKey(id)) throw new IllegalArgumentException("Duplicate monitoring record");
-            records.put(id, withId(id, document));
-            memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
-                    .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            synchronized (memory) {
+                Map<String, Map<String, Object>> records = memory.computeIfAbsent(collection, ignored -> new ConcurrentHashMap<>());
+                if (records.containsKey(id)) throw new IllegalArgumentException("Duplicate monitoring record");
+                records.put(id, withId(id, document));
+                memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
+                        .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            }
         }
     }
 
     @Override
-    public synchronized void updateWithActivity(String collection, String id, Map<String, Object> document, Map<String, Object> activity) {
+    public void updateWithActivity(String collection, String id, Map<String, Object> document, Map<String, Object> activity) {
         ensureCollection(collection);
         if (firebaseConfig.isInitialized()) {
             try {
@@ -68,16 +73,18 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 WriteBatch batch = db.batch();
                 batch.set(db.collection(collection).document(id), document);
                 batch.create(db.collection(ACTIVITY).document(String.valueOf(activity.get("eventId"))), activity);
-                batch.commit().get();
+                batch.commit().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Unable to update monitoring record", e);
             }
         } else {
-            Map<String, Map<String, Object>> records = memory.get(collection);
-            if (records == null || !records.containsKey(id)) throw new IllegalArgumentException("Monitoring record not found");
-            records.put(id, withId(id, document));
-            memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
-                    .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            synchronized (memory) {
+                Map<String, Map<String, Object>> records = memory.get(collection);
+                if (records == null || !records.containsKey(id)) throw new IllegalArgumentException("Monitoring record not found");
+                records.put(id, withId(id, document));
+                memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
+                        .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            }
         }
     }
 
@@ -86,7 +93,7 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
         ensureCollection(collection);
         if (firebaseConfig.isInitialized()) {
             try {
-                DocumentSnapshot doc = FirestoreClient.getFirestore().collection(collection).document(id).get().get();
+                DocumentSnapshot doc = FirestoreClient.getFirestore().collection(collection).document(id).get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 return doc.exists() ? Optional.of(withId(doc.getId(), doc.getData())) : Optional.empty();
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Unable to load monitoring record", e);
@@ -100,6 +107,9 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
     public CursorPage<Map<String, Object>> page(String collection, String farmId, String fieldId, String afterId,
                                                 int size, Map<String, Object> equalityFilters, Long fromEpochMs, Long toEpochMs) {
         if (!ALLOWED_COLLECTIONS.contains(collection) && !ACTIVITY.equals(collection)) throw new IllegalArgumentException("Unsupported monitoring collection");
+        if (farmId == null || farmId.isBlank() || fieldId == null || fieldId.isBlank()) {
+            throw new IllegalArgumentException("farmId and fieldId are required for field-scoped monitoring queries");
+        }
         if (size < 1 || size > 100) throw new IllegalArgumentException("Page size must be between 1 and 100");
         if (firebaseConfig.isInitialized()) return firestorePage(collection, farmId, fieldId, afterId, size, equalityFilters, fromEpochMs, toEpochMs);
         return memoryPage(collection, farmId, fieldId, afterId, size, equalityFilters, fromEpochMs, toEpochMs);
@@ -117,7 +127,7 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
 
             Query indexedQuery = query.orderBy("createdAtEpochMs", Direction.DESCENDING).orderBy(FieldPath.documentId(), Direction.DESCENDING);
             if (afterId != null) {
-                DocumentSnapshot after = ref.document(afterId).get().get();
+                DocumentSnapshot after = ref.document(afterId).get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (!after.exists() || !farmId.equals(after.getString("farmId")) || !fieldId.equals(after.getString("fieldId"))) {
                     throw new IllegalArgumentException("Cursor is invalid for this field");
                 }
@@ -131,12 +141,17 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
 
             QuerySnapshot result;
             try {
-                result = indexedQuery.limit(size + 1).get().get();
+                result = indexedQuery.limit(size + 1).get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception queryEx) {
                 log.warn("Composite indexed query failed for collection {} (missing index? Falling back to unindexed query with in-memory sort): {}", collection, queryEx.getMessage());
                 Query unindexed = query.limit(CursorPagination.MAX_PAGE_SIZE);
-                QuerySnapshot fallbackSnap = unindexed.get().get();
-                List<QueryDocumentSnapshot> sortedDocs = new ArrayList<>(fallbackSnap.getDocuments());
+                QuerySnapshot fallbackSnap = unindexed.get().get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                List<QueryDocumentSnapshot> sortedDocs = new ArrayList<>();
+                for (QueryDocumentSnapshot doc : fallbackSnap.getDocuments()) {
+                    if (farmId.equals(doc.getString("farmId")) && fieldId.equals(doc.getString("fieldId"))) {
+                        sortedDocs.add(doc);
+                    }
+                }
                 sortedDocs.sort((a, b) -> {
                     Object rawA = a.get("createdAtEpochMs");
                     long tA = rawA instanceof Number numA ? numA.longValue() : 0L;
@@ -147,11 +162,16 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 });
                 int startIndex = 0;
                 if (afterId != null) {
+                    boolean foundCursor = false;
                     for (int i = 0; i < sortedDocs.size(); i++) {
                         if (sortedDocs.get(i).getId().equals(afterId)) {
                             startIndex = i + 1;
+                            foundCursor = true;
                             break;
                         }
+                    }
+                    if (!foundCursor) {
+                        throw new IllegalArgumentException("Cursor is invalid for this field");
                     }
                 }
                 List<QueryDocumentSnapshot> pageDocs = sortedDocs.subList(Math.min(startIndex, sortedDocs.size()),
@@ -161,8 +181,11 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 return new CursorPage<>(items, hasNext && !pageDocs.isEmpty() ? pageDocs.get(pageDocs.size() - 1).getId() : null, hasNext);
             }
 
-            boolean hasNext = result.size() > size;
-            List<QueryDocumentSnapshot> docs = result.getDocuments().stream().limit(size).toList();
+            List<QueryDocumentSnapshot> matchingDocs = result.getDocuments().stream()
+                    .filter(doc -> farmId.equals(doc.getString("farmId")) && fieldId.equals(doc.getString("fieldId")))
+                    .toList();
+            boolean hasNext = matchingDocs.size() > size;
+            List<QueryDocumentSnapshot> docs = matchingDocs.stream().limit(size).toList();
             List<Map<String, Object>> items = docs.stream().map(doc -> withId(doc.getId(), doc.getData())).toList();
             return new CursorPage<>(items, hasNext && !docs.isEmpty() ? docs.get(docs.size() - 1).getId() : null, hasNext);
         } catch (IllegalArgumentException e) {
@@ -200,7 +223,7 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
     }
 
     @Override
-    public synchronized void deleteWithActivity(String collection, String id, Map<String, Object> activity) {
+    public void deleteWithActivity(String collection, String id, Map<String, Object> activity) {
         ensureCollection(collection);
         if (firebaseConfig.isInitialized()) {
             try {
@@ -208,15 +231,33 @@ public class FirestoreFieldMonitoringRepository implements FieldMonitoringReposi
                 WriteBatch batch = db.batch();
                 batch.delete(db.collection(collection).document(id));
                 batch.create(db.collection(ACTIVITY).document(String.valueOf(activity.get("eventId"))), activity);
-                batch.commit().get();
+                commitBatchWithTimeout(batch, FIRESTORE_TIMEOUT_SECONDS);
+            } catch (DatabaseUnavailableException e) {
+                throw e;
             } catch (Exception e) {
                 throw new DatabaseUnavailableException("Unable to delete monitoring record", e);
             }
         } else {
-            Map<String, Map<String, Object>> records = memory.get(collection);
-            if (records != null) records.remove(id);
-            memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
-                    .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            synchronized (memory) {
+                Map<String, Map<String, Object>> records = memory.get(collection);
+                if (records != null) records.remove(id);
+                memory.computeIfAbsent(ACTIVITY, ignored -> new ConcurrentHashMap<>())
+                        .put(String.valueOf(activity.get("eventId")), withId(String.valueOf(activity.get("eventId")), activity));
+            }
+        }
+    }
+
+    void commitBatchWithTimeout(WriteBatch batch, long timeoutSeconds) {
+        try {
+            batch.commit().get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            log.warn("Firestore batch commit timed out after {}s", timeoutSeconds);
+            throw new DatabaseUnavailableException("Firestore batch commit timed out after " + timeoutSeconds + "s", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DatabaseUnavailableException("Firestore batch commit interrupted", e);
+        } catch (Exception e) {
+            throw new DatabaseUnavailableException("Unable to commit Firestore batch", e);
         }
     }
 

@@ -354,12 +354,26 @@ public class JobService {
                 keyword, category, employmentType, division, district, minSalary, maxSalary, page, size
         );
 
-        List<PublicJobResponseDTO> result = new ArrayList<>();
+        List<String> farmIds = jobs.stream()
+                .map(Job::getFarmId)
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .toList();
+        java.util.Map<String, Farm> farmMap = new java.util.HashMap<>();
+        if (!farmIds.isEmpty()) {
+            for (Farm f : farmRepository.findByIds(farmIds)) {
+                if (f != null && f.getFarmId() != null) {
+                    farmMap.put(f.getFarmId(), f);
+                }
+            }
+        }
+
+        List<PublicJobResponseDTO> result = new ArrayList<>(jobs.size());
         for (Job job : jobs) {
-            Optional<Farm> farmOpt = farmRepository.findById(job.getFarmId());
-            String farmName = farmOpt.map(Farm::getName).orElse("Unknown Farm");
-            String farmDistrict = farmOpt.map(Farm::getDistrict).orElse("");
-            String farmDivision = farmOpt.map(Farm::getDivision).orElse("");
+            Farm farm = farmMap.get(job.getFarmId());
+            String farmName = farm != null ? farm.getName() : "Unknown Farm";
+            String farmDistrict = farm != null ? farm.getDistrict() : "";
+            String farmDivision = farm != null ? farm.getDivision() : "";
             result.add(PublicJobResponseDTO.fromEntity(job, farmName, farmDistrict, farmDivision));
         }
         return result;

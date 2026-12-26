@@ -1,9 +1,29 @@
 server:
   port: 8080
+  shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/plain,text/css,text/javascript,application/javascript,image/svg+xml
+  tomcat:
+    threads:
+      max: 64
+      min-spare: 8
+    max-connections: 512
+    accept-count: 50
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%thread] [rid=%X{requestId:-}] %logger{36} - %msg%n"
 
 spring:
   application:
     name: agroai-backend
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   servlet:
     multipart:
       max-file-size: 9MB
@@ -11,17 +31,24 @@ spring:
 
 agroai:
   security:
-    allow-mock-tokens: "${AGROAI_ALLOW_MOCK_TOKENS:true}"
+    allow-mock-tokens: "${AGROAI_ALLOW_MOCK_TOKENS:false}"
   cors:
     allowed-origins: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
   ai-service:
     base-url: "${AGROAI_AI_SERVICE_BASE_URL:http://localhost:8000}"
     timeout-ms: 5000
     inference-timeout-ms: 20000
-    service-key: "${AGROAI_AI_SERVICE_KEY:agroai-local-dev-key-2026}"
+    research-timeout-ms: 110000
+    availability-cache-ms: 15000
+    service-key: "${AGROAI_AI_SERVICE_KEY:}"
   storage:
     provider: "${AGROAI_STORAGE_PROVIDER:local}"
     local-dir: "${AGROAI_LOCAL_IMAGE_DIR:${java.io.tmpdir}/agroai-images}"
+    r2:
+      endpoint: "${AGROAI_R2_ENDPOINT:}"
+      access-key-id: "${AGROAI_R2_ACCESS_KEY_ID:}"
+      secret-access-key: "${AGROAI_R2_SECRET_ACCESS_KEY:}"
+      private-bucket: "${AGROAI_R2_PRIVATE_BUCKET:agroai-private-media}"
   monitoring:
     max-image-bytes: 8388608
     max-telemetry-page-size: 100
@@ -32,6 +59,14 @@ agroai:
   firebase:
     credentials-path: "${GOOGLE_APPLICATION_CREDENTIALS:}"
     project-id: "${FIREBASE_PROJECT_ID:}"
+  concurrency:
+    max-parallel-io: "${AGROAI_MAX_PARALLEL_IO:16}"
+    io-timeout-ms: "${AGROAI_IO_TIMEOUT_MS:10000}"
+  cache:
+    enabled: "${AGROAI_CACHE_ENABLED:true}"
+    entity-ttl-ms: "${AGROAI_CACHE_ENTITY_TTL_MS:30000}"
+    unread-ttl-ms: "${AGROAI_CACHE_UNREAD_TTL_MS:15000}"
+    max-size: "${AGROAI_CACHE_MAX_SIZE:2000}"
   notifications:
     # Enable only after Firestore composite indexes (notifications + notification_outbox) are READY
     indexed-queries:
