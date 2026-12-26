@@ -21,4 +21,15 @@ public interface FieldRepository {
     List<Field> findActiveByFarmId(String farmId);
 
     long countActiveFieldsByFarmId(String farmId);
+
+    default List<Field> findByIds(List<String> fieldIds) {
+        if (fieldIds == null || fieldIds.isEmpty()) {
+            return List.of();
+        }
+        List<Field> result = new java.util.ArrayList<>();
+        for (String id : fieldIds) {
+            findById(id).ifPresent(result::add);
+        }
+        return result;
+    }
 }
