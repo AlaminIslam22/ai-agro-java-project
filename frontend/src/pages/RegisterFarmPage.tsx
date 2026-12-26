@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useFarm } from '../context/FarmContext';
 import type { FarmVisibility } from '../types/farm';
+import { getApiErrorMessage } from '../utils/apiError';
 
 export const RegisterFarmPage: React.FC = () => {
   const { createFarm } = useFarm();
@@ -30,16 +31,26 @@ export const RegisterFarmPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    const trimmedDistrict = district.trim();
+    if (!trimmedName) {
       setError('Farm name is required.');
       return;
     }
-    if (!district.trim()) {
+    if (trimmedName.length < 3 || trimmedName.length > 100) {
+      setError('Farm name must be between 3 and 100 characters.');
+      return;
+    }
+    if (!trimmedDistrict) {
       setError('District is required.');
       return;
     }
-    if (totalAreaHectares <= 0) {
-      setError('Total area must be greater than 0 hectares.');
+    if (trimmedDistrict.length < 2 || trimmedDistrict.length > 50) {
+      setError('District must be between 2 and 50 characters.');
+      return;
+    }
+    if (!Number.isFinite(totalAreaHectares) || totalAreaHectares < 0.1 || totalAreaHectares > 100000) {
+      setError('Total area must be between 0.1 and 100,000 hectares.');
       return;
     }
 
@@ -47,10 +58,10 @@ export const RegisterFarmPage: React.FC = () => {
       setLoading(true);
       setError(null);
       const newFarm = await createFarm({
-        name: name.trim(),
+        name: trimmedName,
         description: description.trim() || undefined,
         division: division.trim(),
-        district: district.trim(),
+        district: trimmedDistrict,
         detailedAddress: detailedAddress.trim() || undefined,
         totalAreaHectares,
         visibility,
@@ -58,7 +69,7 @@ export const RegisterFarmPage: React.FC = () => {
 
       navigate(`/dashboard/farms/${newFarm.farmId}`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to register farm holding');
+      setError(getApiErrorMessage(err, 'Failed to register farm holding'));
     } finally {
       setLoading(false);
     }
