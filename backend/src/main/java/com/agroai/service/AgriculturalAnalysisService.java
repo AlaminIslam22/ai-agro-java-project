@@ -46,6 +46,13 @@ public class AgriculturalAnalysisService {
     private static final long AUTOMATIC_EVALUATION_COOLDOWN_SECONDS = 5 * 60;
     private static final Set<String> REQUIRED_FEATURES = Set.of("NITROGEN", "PHOSPHORUS", "POTASSIUM",
             "AIR_TEMPERATURE", "RELATIVE_HUMIDITY", "SOIL_PH", "RAINFALL", "SOIL_MOISTURE");
+    /**
+     * In TESTING mode, only these 5 supplementary indicators may be filled by DemoTelemetryService.
+     * Physical sensor indicators (SOIL_MOISTURE / FC-28, AIR_TEMPERATURE / DHT11, RELATIVE_HUMIDITY / DHT11)
+     * must NEVER receive demo replacements.
+     */
+    private static final Set<String> SUPPLEMENTARY_DEMO_FEATURES = Set.of(
+            "NITROGEN", "PHOSPHORUS", "POTASSIUM", "SOIL_PH", "RAINFALL");
 
     public AgriculturalAnalysisService(FieldMonitoringRepository repository,
                                        MonitoringAuthorizationService authorization,
@@ -547,13 +554,12 @@ public class AgriculturalAnalysisService {
 
     private static String mapDemoMeasurementType(String demoType) {
         if (demoType == null) return null;
-        return switch (demoType.trim().toUpperCase()) {
-            case "TEMPERATURE" -> "AIR_TEMPERATURE";
-            case "HUMIDITY" -> "RELATIVE_HUMIDITY";
+        String mapped = switch (demoType.trim().toUpperCase()) {
             case "PH" -> "SOIL_PH";
             case "NITROGEN", "PHOSPHORUS", "POTASSIUM", "RAINFALL" -> demoType.trim().toUpperCase();
             default -> null;
         };
+        return (mapped != null && SUPPLEMENTARY_DEMO_FEATURES.contains(mapped)) ? mapped : null;
     }
 
     private void resolveDiseaseEngineState(String farmId, String fieldId, Map<String, Object> record) {
@@ -714,6 +720,38 @@ public class AgriculturalAnalysisService {
             }
         }
         summary.put("latestTelemetry", latestTelemetryByType);
+        summary.put("dataMode", dataMode.name());
+        boolean intelligenceUsedDemo = false;
+        if (dataMode.isTesting() && demoTelemetryService != null) {
+            try {
+                Map<String, Object> demoSnapshot = demoTelemetryService.snapshot(farmId, resolvedFieldId, uid);
+                if (demoSnapshot != null && demoSnapshot.get("measurements") instanceof List<?> demoList) {
+                    String generatedAt = demoSnapshot.get("generatedAtEpochMs") instanceof Number ms
+                            ? Instant.ofEpochMilli(ms.longValue()).toString() : Instant.now().toString();
+                    for (Object obj : demoList) {
+                        if (!(obj instanceof Map<?, ?> dm)) continue;
+                        String mapped = mapDemoMeasurementType(String.valueOf(dm.get("measurementType")));
+                        if (mapped == null || latestTelemetryByType.containsKey(mapped)) continue;
+                        if (!(dm.get("value") instanceof Number num) || !Double.isFinite(num.doubleValue())) continue;
+                        Map<String, Object> entry = new LinkedHashMap<>();
+                        entry.put("measurementType", mapped);
+                        entry.put("rawValue", num.doubleValue());
+                        entry.put("value", num.doubleValue());
+                        entry.put("unit", dm.get("unit"));
+                        entry.put("observedAt", generatedAt);
+                        entry.put("validationStatus", "VALID");
+                        entry.put("source", "DEMO_PROVIDER");
+                        entry.put("isDemo", true);
+                        entry.put("isStale", false);
+                        latestTelemetryByType.put(mapped, entry);
+                        intelligenceUsedDemo = true;
+                    }
+                }
+            } catch (Exception demoErr) {
+                log.debug("Could not append testing demo telemetry for intelligence view {}: {}", resolvedFieldId, demoErr.getMessage());
+            }
+        }
+        summary.put("hasDemoInputs", intelligenceUsedDemo);
         summary.put("hasStaleTelemetry", anyStaleTelemetry);
 
         @SuppressWarnings("unchecked")
