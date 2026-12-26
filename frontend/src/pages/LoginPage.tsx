@@ -6,7 +6,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { LoginStatusBar } from '../components/login/LoginStatusBar';
 import { AgriculturalTelemetryShowcase } from '../components/login/AgriculturalTelemetryShowcase';
 import { LoginTestimonial } from '../components/login/LoginTestimonial';
-import aerialCropFieldImg from '../assets/login/aerial-crop-field.jpg';
+import aerialCropFieldImg from '../assets/login/aerial-crop-field.webp';
 
 export const LoginPage: React.FC = () => {
   const { mockLogin, isAuthenticated, userRole } = useAuth();
