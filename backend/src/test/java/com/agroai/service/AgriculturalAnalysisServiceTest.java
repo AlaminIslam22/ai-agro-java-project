@@ -611,4 +611,55 @@ class AgriculturalAnalysisServiceTest {
         verifyNoInteractions(demoService);
         verify(aiClient, never()).inferTabular(anyMap());
     }
+
+    @Test
+    void testingModeNeverReplacesMissingDht11OrFc28WithDemoValues() {
+        Field mockField = new Field();
+        mockField.setFieldId("field-1");
+        mockField.setFarmId("farm-1");
+        when(authorization.requireWriteAccess("farm-1", "field-1", "uid-1")).thenReturn(mockField);
+
+        String now = Instant.now().toString();
+        when(repository.page(eq("soil_telemetry"), eq("farm-1"), eq("field-1"), isNull(), anyInt(), anyMap(), isNull(), isNull()))
+                .thenReturn(new CursorPage<>(List.of(
+                        Map.of("measurementType", "SOIL_MOISTURE", "rawValue", 60.0, "unit", "%", "observedAt", now,
+                                "validationStatus", "VALID", "source", "SENSOR", "sensorId", "dev-1:FC-28", "telemetryId", "t-real-moist")
+                ), null, false));
+
+        DemoTelemetryService demoService = mock(DemoTelemetryService.class);
+        when(demoService.snapshot("farm-1", "field-1", "uid-1")).thenReturn(Map.of(
+                "source", "SIMULATED",
+                "isDemo", true,
+                "generatedAtEpochMs", System.currentTimeMillis(),
+                "measurements", List.of(
+                        Map.of("measurementType", "TEMPERATURE", "value", 25.0, "unit", "°C"),
+                        Map.of("measurementType", "HUMIDITY", "value", 70.0, "unit", "%"),
+                        Map.of("measurementType", "NITROGEN", "value", 88.0, "unit", "mg/kg"),
+                        Map.of("measurementType", "PHOSPHORUS", "value", 42.0, "unit", "mg/kg"),
+                        Map.of("measurementType", "POTASSIUM", "value", 150.0, "unit", "mg/kg"),
+                        Map.of("measurementType", "PH", "value", 6.5, "unit", "pH"),
+                        Map.of("measurementType", "RAINFALL", "value", 4.0, "unit", "mm")
+                )
+        ));
+        service.setDemoTelemetryService(demoService);
+        service.setDataMode(com.agroai.config.DataMode.TESTING);
+
+        Map<String, Object> result = service.create("farm-1", "field-1", "uid-1");
+
+        assertEquals("TESTING", result.get("dataMode"));
+        assertEquals(Boolean.TRUE, result.get("hasDemoInputs"));
+        assertEquals("INSUFFICIENT_DATA", result.get("status"));
+        assertEquals(List.of("AIR_TEMPERATURE", "RELATIVE_HUMIDITY"), result.get("missingMeasurements"));
+        @SuppressWarnings("unchecked")
+        Map<String, String> sources = (Map<String, String>) result.get("inputSources");
+        assertEquals("FC28_SENSOR", sources.get("SOIL_MOISTURE"));
+        assertNull(sources.get("AIR_TEMPERATURE"));
+        assertNull(sources.get("RELATIVE_HUMIDITY"));
+        assertEquals("DEMO_PROVIDER", sources.get("NITROGEN"));
+        assertEquals("DEMO_PROVIDER", sources.get("PHOSPHORUS"));
+        assertEquals("DEMO_PROVIDER", sources.get("POTASSIUM"));
+        assertEquals("DEMO_PROVIDER", sources.get("SOIL_PH"));
+        assertEquals("DEMO_PROVIDER", sources.get("RAINFALL"));
+        verify(aiClient, never()).inferTabular(anyMap());
+    }
 }
