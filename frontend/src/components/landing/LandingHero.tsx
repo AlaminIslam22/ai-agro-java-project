@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import heroAgricultureImg from '../../assets/landing/hero-agriculture.jpg';
+import heroAgricultureImg from '../../assets/landing/hero-agriculture.webp';
 
 const TRUST_PILLARS = [
   {
@@ -102,6 +102,10 @@ export const LandingHero: React.FC = () => {
               <img
                 src={heroAgricultureImg}
                 alt="Farmer inspecting green crops in a sunlit field with a digital tablet"
+                width={1376}
+                height={768}
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-[260px] sm:h-[360px] lg:h-[420px] object-cover object-center"
               />
               <div
