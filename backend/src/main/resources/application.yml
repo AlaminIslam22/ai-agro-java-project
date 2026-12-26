@@ -1,6 +1,10 @@
 server:
   port: 8080
   shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/plain,text/css,text/javascript,application/javascript,image/svg+xml
   tomcat:
     threads:
       max: 64
@@ -15,6 +19,9 @@ logging:
 spring:
   application:
     name: agroai-backend
+  threads:
+    virtual:
+      enabled: true
   lifecycle:
     timeout-per-shutdown-phase: 20s
   servlet:
@@ -24,7 +31,7 @@ spring:
 
 agroai:
   security:
-    allow-mock-tokens: "${AGROAI_ALLOW_MOCK_TOKENS:true}"
+    allow-mock-tokens: "${AGROAI_ALLOW_MOCK_TOKENS:false}"
   cors:
     allowed-origins: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
   ai-service:
@@ -52,6 +59,14 @@ agroai:
   firebase:
     credentials-path: "${GOOGLE_APPLICATION_CREDENTIALS:}"
     project-id: "${FIREBASE_PROJECT_ID:}"
+  concurrency:
+    max-parallel-io: "${AGROAI_MAX_PARALLEL_IO:16}"
+    io-timeout-ms: "${AGROAI_IO_TIMEOUT_MS:10000}"
+  cache:
+    enabled: "${AGROAI_CACHE_ENABLED:true}"
+    entity-ttl-ms: "${AGROAI_CACHE_ENTITY_TTL_MS:30000}"
+    unread-ttl-ms: "${AGROAI_CACHE_UNREAD_TTL_MS:15000}"
+    max-size: "${AGROAI_CACHE_MAX_SIZE:2000}"
   notifications:
     # Enable only after Firestore composite indexes (notifications + notification_outbox) are READY
     indexed-queries:
