@@ -32,6 +32,9 @@ public class AiInferenceClient {
     private final String serviceKey;
     private final long availabilityCacheMs;
     private volatile CachedAvailability cachedAvailability;
+    private final java.util.concurrent.locks.ReentrantLock availabilityLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.atomic.LongAdder availabilityCacheHits = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder availabilityCacheMisses = new java.util.concurrent.atomic.LongAdder();
 
     private record CachedAvailability(Map<String, Object> body, long expiresAtMs) {}
 
@@ -117,10 +120,19 @@ public class AiInferenceClient {
         long now = System.currentTimeMillis();
         CachedAvailability cached = this.cachedAvailability;
         if (cached != null && now < cached.expiresAtMs()) {
+            availabilityCacheHits.increment();
             return new LinkedHashMap<>(cached.body());
         }
-        HttpHeaders headers = baseHeaders();
+        availabilityLock.lock();
         try {
+            now = System.currentTimeMillis();
+            cached = this.cachedAvailability;
+            if (cached != null && now < cached.expiresAtMs()) {
+                availabilityCacheHits.increment();
+                return new LinkedHashMap<>(cached.body());
+            }
+            availabilityCacheMisses.increment();
+            HttpHeaders headers = baseHeaders();
             // Use the short-timeout template: availability is a lightweight readiness probe.
             ResponseEntity<Map> response = availabilityTemplate.exchange(
                     endpoint.replace("/inference/disease", "/inference/availability"), HttpMethod.GET,
@@ -128,13 +140,23 @@ public class AiInferenceClient {
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) throw new IllegalStateException("AI availability response is invalid");
             @SuppressWarnings("unchecked") Map<String, Object> result = response.getBody();
             if (availabilityCacheMs > 0) {
-                this.cachedAvailability = new CachedAvailability(Collections.unmodifiableMap(new LinkedHashMap<>(result)), now + availabilityCacheMs);
+                this.cachedAvailability = new CachedAvailability(Collections.unmodifiableMap(new LinkedHashMap<>(result)), System.currentTimeMillis() + availabilityCacheMs);
             }
             return result;
         } catch (RestClientException e) {
             this.cachedAvailability = null;
             throw new IllegalStateException("AI availability request failed or timed out", e);
+        } finally {
+            availabilityLock.unlock();
         }
+    }
+
+    public long getAvailabilityCacheHits() {
+        return availabilityCacheHits.sum();
+    }
+
+    public long getAvailabilityCacheMisses() {
+        return availabilityCacheMisses.sum();
     }
 
     public Map<String, Object> researchDisease(Map<String, Object> payload) {
