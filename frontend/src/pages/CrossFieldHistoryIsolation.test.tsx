@@ -66,7 +66,7 @@ describe('Cross-Field History Isolation & Strict Field-Level Scoping', () => {
     const scopedSelectionSrc = fs.readFileSync(
       path.resolve(__dirname, '../hooks/useScopedFieldSelection.ts'),
       'utf8'
-    );
+    ).replace(/\r\n/g, '\n');
 
     expect(overviewSrc).toContain('key={`history-dash-${selectedField.fieldId}`}');
     expect(overviewSrc).toContain('key={`intel-${selectedField.fieldId}`}');
