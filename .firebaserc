@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "agroai-dev"
+    "default": "agroai-production-v2",
+    "production": "agroai-production-v2",
+    "legacy": "agroai-dev"
   }
 }
