@@ -329,4 +329,48 @@ class ApplicationControllerIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
     }
+
+    @Test
+    @DisplayName("[SECURITY-PII] Observer is denied reading applicant PII, history, and private messages")
+    void testObserverDeniedApplicantPiiAndMessages() throws Exception {
+        CreateApplicationRequest request = new CreateApplicationRequest(
+                "Experienced paddy farmer with private contact info.", "4 years", List.of("Seeding"), "Immediate", 900.0);
+        var created = applicationService.applyForJob(
+                jobId, request, new FirebaseUserDetails(APPLICANT_UID, "a@a.org", "uid_a", true, Map.of())
+        );
+        String appId = created.applicationId();
+
+        mockMvc.perform(get("/api/v1/applications/" + appId)
+                        .header("Authorization", "Bearer " + OBSERVER_TOKEN))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/applications/" + appId + "/history")
+                        .header("Authorization", "Bearer " + OBSERVER_TOKEN))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/applications/" + appId + "/messages")
+                        .header("Authorization", "Bearer " + OBSERVER_TOKEN))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("[SECURITY-SCOPE] Cross-farm application lookup via RecruitmentController returns 404")
+    void testCrossFarmApplicationLookupRejected() throws Exception {
+        CreateApplicationRequest request = new CreateApplicationRequest(
+                "Experienced paddy farmer applying to Farm 1.", "2 years", List.of("Harvesting"), "Immediate", 750.0);
+        var created = applicationService.applyForJob(
+                jobId, request, new FirebaseUserDetails(APPLICANT_UID, "a@a.org", "uid_a", true, Map.of())
+        );
+        String appId = created.applicationId();
+
+        // Register a second farm owned by OWNER
+        CreateFarmRequest farm2Req = new CreateFarmRequest(
+                null, "Second Farm", "Other farm", "Dhaka", "Gazipur", "Road 9", 4.0, FarmVisibility.PRIVATE);
+        String farm2Id = farmService.registerFarm(
+                new FirebaseUserDetails(OWNER_UID, "owner@agroai.org", "App Owner", true, Map.of()), farm2Req).farmId();
+
+        mockMvc.perform(get("/api/v1/farms/" + farm2Id + "/applications/" + appId)
+                        .header("Authorization", "Bearer " + OWNER_TOKEN))
+                .andExpect(status().isNotFound());
+    }
 }
