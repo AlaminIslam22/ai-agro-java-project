@@ -122,4 +122,48 @@ class IoTTelemetryServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.submitFromIoTDevice("farm-1", "farm-1--plot-a", "dev-a", invalid));
         verify(monitoring, never()).createWithActivity(anyString(), anyString(), anyMap(), anyMap());
     }
+
+    @Test
+    void persistsSoilMoistureTemperatureAndHumidityFromRealDht11Payload() {
+        var monitoring = mock(FieldMonitoringRepository.class);
+        var fields = mock(FieldRepository.class);
+        var auth = mock(MonitoringAuthorizationService.class);
+        Field field = new Field("farm-1--plot-a", "plot-a", "farm-1", "Plot A", 1.0);
+        field.setSource(FieldSource.AUTOMATIC_IOT);
+        when(auth.requireDeviceWriteAccess("farm-1", "farm-1--plot-a")).thenReturn(field);
+        when(monitoring.find(eq("soil_telemetry"), anyString())).thenReturn(Optional.empty());
+        var service = new SoilTelemetryService(monitoring, auth, fields, null);
+
+        var saved = service.submitFromIoTDevice("farm-1", "farm-1--plot-a", "dev-a",
+                new IoTTelemetryRequest("sample-dht11-1", Instant.now().minusSeconds(1), 44.0, 29.0, 72.0));
+
+        assertEquals(3, saved.size());
+        assertEquals("SOIL_MOISTURE", saved.get(0).get("measurementType"));
+        assertEquals("dev-a:FC-28", saved.get(0).get("sensorId"));
+        assertEquals("AIR_TEMPERATURE", saved.get(1).get("measurementType"));
+        assertEquals("dev-a:DHT11", saved.get(1).get("sensorId"));
+        assertEquals(29.0, saved.get(1).get("rawValue"));
+        assertEquals("RELATIVE_HUMIDITY", saved.get(2).get("measurementType"));
+        assertEquals("dev-a:DHT11", saved.get(2).get("sensorId"));
+        assertEquals(72.0, saved.get(2).get("rawValue"));
+        verify(monitoring, times(3)).createWithActivity(eq("soil_telemetry"), anyString(), anyMap(), anyMap());
+    }
+
+    @Test
+    void rejectsInvalidDht11TemperatureAndHumidityWithoutPersistingDefaults() {
+        var monitoring = mock(FieldMonitoringRepository.class);
+        var auth = mock(MonitoringAuthorizationService.class);
+        Field field = new Field("farm-1--plot-a", "plot-a", "farm-1", "Plot A", 1.0);
+        when(auth.requireDeviceWriteAccess("farm-1", "farm-1--plot-a")).thenReturn(field);
+        var service = new SoilTelemetryService(monitoring, auth, null, null);
+        Instant now = Instant.now().minusSeconds(1);
+
+        assertThrows(IllegalArgumentException.class, () -> service.submitFromIoTDevice(
+                "farm-1", "farm-1--plot-a", "dev-a", new IoTTelemetryRequest("s-temp-bad", now, 45.0, 99.0, 60.0)));
+        assertThrows(IllegalArgumentException.class, () -> service.submitFromIoTDevice(
+                "farm-1", "farm-1--plot-a", "dev-a", new IoTTelemetryRequest("s-hum-bad", now, 45.0, 25.0, 120.0)));
+        assertThrows(IllegalArgumentException.class, () -> service.submitFromIoTDevice(
+                "farm-1", "farm-1--plot-a", "dev-a", new IoTTelemetryRequest("s-temp-nan", now, 45.0, Double.NaN, 60.0)));
+        verify(monitoring, never()).createWithActivity(anyString(), anyString(), anyMap(), anyMap());
+    }
 }
