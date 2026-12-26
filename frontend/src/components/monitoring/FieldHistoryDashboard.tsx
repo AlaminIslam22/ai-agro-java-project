@@ -19,7 +19,7 @@ import {
   resolveDetectionCrop,
   type DateRangePreset,
 } from '../../utils/fieldHistoryHelpers';
-import heroAgricultureImg from '../../assets/landing/hero-agriculture.jpg';
+import heroAgricultureImg from '../../assets/landing/hero-agriculture.webp';
 
 export type FieldHistoryPrimaryTab = 'fieldData' | 'diseaseDetection' | 'researchAdvice';
 
@@ -143,7 +143,9 @@ export const FieldHistoryDashboard: React.FC<FieldHistoryDashboardProps> = ({
           });
           if (seq !== reqSeqRef.current) return;
           const page = res.data as MonitoringPage<MonitoringRecord> | undefined;
-          const items = page?.items || [];
+          const items = (page?.items || []).filter(
+            (item) => (!item.farmId || item.farmId === farmId) && item.fieldId === fieldId
+          );
           setUploads((prev) => (mode === 'moreUploads' ? [...prev, ...items] : items));
           setUploadsNextCursor(page?.nextCursor || null);
           setUploadsHasNext(Boolean(page?.hasNext));
@@ -167,7 +169,9 @@ export const FieldHistoryDashboard: React.FC<FieldHistoryDashboardProps> = ({
           });
           if (seq !== reqSeqRef.current) return;
           const page = res.data as MonitoringPage<MonitoringRecord> | undefined;
-          const items = page?.items || [];
+          const items = (page?.items || []).filter(
+            (item) => (!item.farmId || item.farmId === farmId) && item.fieldId === fieldId
+          );
           setDetections((prev) => (mode === 'moreDetections' ? [...prev, ...items] : items));
           setDetectionsNextCursor(page?.nextCursor || null);
           setDetectionsHasNext(Boolean(page?.hasNext));
