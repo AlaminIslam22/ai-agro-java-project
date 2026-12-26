@@ -10,6 +10,7 @@ import com.agroai.model.AccountStatus;
 import com.agroai.model.PublicProfile;
 import com.agroai.model.QuarantinedProfile;
 import com.agroai.model.UserProfile;
+import com.agroai.util.ScopedTtlCache;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
@@ -53,10 +54,28 @@ public class FirestoreUserRepository implements UserRepository {
     private final Map<String, PublicProfile> memoryPublicProfiles = new ConcurrentHashMap<>();
     private final Map<String, QuarantinedProfile> memoryQuarantinedProfiles = new ConcurrentHashMap<>();
     private final Map<String, ReentrantLock> userLocks = new ConcurrentHashMap<>();
+    private final ScopedTtlCache<String, UserProfile> privateProfileCache;
 
     public FirestoreUserRepository(FirebaseConfig firebaseConfig, Environment environment) {
         this.firebaseConfig = firebaseConfig;
         this.environment = environment;
+        boolean cacheEnabled = environment == null
+                || Boolean.parseBoolean(environment.getProperty("agroai.cache.enabled", "true"));
+        long ttlMs = environment == null ? 30_000L
+                : Long.parseLong(environment.getProperty("agroai.cache.entity-ttl-ms", "30000"));
+        int maxSize = environment == null ? 2_000
+                : Integer.parseInt(environment.getProperty("agroai.cache.max-size", "2000"));
+        this.privateProfileCache = new ScopedTtlCache<>("user_private_profiles", maxSize, ttlMs, cacheEnabled);
+    }
+
+    public void invalidatePrivateProfileCache(String uid) {
+        if (uid != null && !uid.isBlank()) {
+            privateProfileCache.invalidate(uid.trim());
+        }
+    }
+
+    public ScopedTtlCache.CacheStats privateProfileCacheStats() {
+        return privateProfileCache.stats();
     }
 
     @PostConstruct
@@ -89,11 +108,20 @@ public class FirestoreUserRepository implements UserRepository {
         checkConfiguredOrReady();
 
         if (firebaseConfig.isInitialized()) {
+            String key = uid.trim();
+            Optional<UserProfile> cached = privateProfileCache.get(key);
+            if (cached.isPresent()) {
+                return cached;
+            }
             try {
                 Firestore db = FirestoreClient.getFirestore();
-                DocumentSnapshot doc = db.collection("users").document(uid.trim()).get().get();
+                DocumentSnapshot doc = db.collection("users").document(key).get().get();
                 if (doc.exists()) {
-                    return Optional.ofNullable(mapDocumentToUserProfile(doc));
+                    UserProfile profile = mapDocumentToUserProfile(doc);
+                    if (profile != null) {
+                        privateProfileCache.put(key, profile);
+                    }
+                    return Optional.ofNullable(profile);
                 }
                 return Optional.empty();
             } catch (Exception e) {
@@ -149,6 +177,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public UserProfile initializeProfile(String uid, String email, InitializeProfileRequest request) {
+        invalidatePrivateProfileCache(uid);
         String cleanUid = uid.trim();
         checkConfiguredOrReady();
         ReentrantLock lock = getLockForUser(cleanUid);
@@ -259,6 +288,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public UserProfile updateProfile(String uid, UpdateProfileRequest request) {
+        invalidatePrivateProfileCache(uid);
         String cleanUid = uid.trim();
         checkConfiguredOrReady();
         ReentrantLock lock = getLockForUser(cleanUid);
@@ -359,6 +389,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public UserProfile updateProfileImage(String uid, String storageKey, String contentType) {
+        invalidatePrivateProfileCache(uid);
         String cleanUid = uid.trim();
         checkConfiguredOrReady();
         ReentrantLock lock = getLockForUser(cleanUid);
@@ -419,6 +450,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public UserProfile reconcileProfile(String uid) {
+        invalidatePrivateProfileCache(uid);
         String cleanUid = uid.trim();
         checkConfiguredOrReady();
         ReentrantLock lock = getLockForUser(cleanUid);
@@ -489,6 +521,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public void updateAccountStatus(String uid, AccountStatus status) {
+        invalidatePrivateProfileCache(uid);
         String cleanUid = uid.trim();
         checkConfiguredOrReady();
         ReentrantLock lock = getLockForUser(cleanUid);
@@ -545,6 +578,7 @@ public class FirestoreUserRepository implements UserRepository {
 
     @Override
     public void clearAllForTesting() {
+        privateProfileCache.invalidateAll();
         memoryPrivateProfiles.clear();
         memoryPublicProfiles.clear();
         memoryQuarantinedProfiles.clear();
