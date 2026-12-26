@@ -78,15 +78,23 @@ public class FarmerWorkspaceController {
 
     private CursorPageResponse<FieldAssignmentResponseDTO> mapWithFieldIdentity(CursorPage<FieldAssignment> page, int pageSize) {
         Map<String, Field> fieldCache = new HashMap<>();
+        if (page != null && page.items() != null && !page.items().isEmpty()) {
+            java.util.List<String> fieldIds = page.items().stream()
+                    .filter(a -> a != null && a.getFieldId() != null && !a.getFieldId().isBlank())
+                    .map(FieldAssignment::getFieldId)
+                    .distinct()
+                    .toList();
+            if (!fieldIds.isEmpty()) {
+                for (Field f : fieldRepository.findByIds(fieldIds)) {
+                    if (f != null && f.getFieldId() != null) {
+                        fieldCache.put(f.getFieldId(), f);
+                    }
+                }
+            }
+        }
         return CursorPageResponse.map(page, pageSize, assignment -> {
             String targetFieldId = assignment != null ? assignment.getFieldId() : null;
-            Field field = null;
-            if (targetFieldId != null && !targetFieldId.isBlank()) {
-                if (!fieldCache.containsKey(targetFieldId)) {
-                    fieldCache.put(targetFieldId, fieldRepository.findById(targetFieldId).orElse(null));
-                }
-                field = fieldCache.get(targetFieldId);
-            }
+            Field field = (targetFieldId != null && !targetFieldId.isBlank()) ? fieldCache.get(targetFieldId) : null;
             return FieldAssignmentResponseDTO.fromEntity(assignment, field);
         }, CursorPagination::encode);
     }
