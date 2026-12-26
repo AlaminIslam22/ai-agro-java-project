@@ -40,6 +40,13 @@
       { "fieldPath": "farmId", "order": "ASCENDING" },
       { "fieldPath": "createdAtEpochMs", "order": "DESCENDING" }, { "fieldPath": "__name__", "order": "DESCENDING" }
     ] },
+    { "collectionGroup": "ai_analysis_results", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "evaluationTrigger", "order": "ASCENDING" },
+      { "fieldPath": "farmId", "order": "ASCENDING" },
+      { "fieldPath": "fieldId", "order": "ASCENDING" },
+      { "fieldPath": "createdAtEpochMs", "order": "DESCENDING" },
+      { "fieldPath": "__name__", "order": "DESCENDING" }
+    ] },
     { "collectionGroup": "irrigation_plans", "queryScope": "COLLECTION", "fields": [
       { "fieldPath": "farmId", "order": "ASCENDING" }, { "fieldPath": "fieldId", "order": "ASCENDING" },
       { "fieldPath": "createdAtEpochMs", "order": "DESCENDING" }, { "fieldPath": "__name__", "order": "DESCENDING" }
