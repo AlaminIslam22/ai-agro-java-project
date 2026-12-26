@@ -10,6 +10,7 @@ import com.agroai.monitoring.MonitoringAuthorizationService;
 import com.agroai.repository.CursorPage;
 import com.agroai.repository.FieldMonitoringRepository;
 import com.agroai.repository.FieldRepository;
+import com.agroai.util.ConcurrentIo;
 import com.agroai.util.CursorPagination;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ public class SoilTelemetryService {
     private final FieldMonitoringRepository repository;
     private final MonitoringAuthorizationService authorization;
     private final FieldRepository fieldRepository;
+    private ConcurrentIo ioConcurrency;
     private final FieldUploadHistoryService uploadHistoryService;
     private final AgriculturalAnalysisService agriculturalAnalysisService;
 
@@ -256,6 +258,20 @@ public class SoilTelemetryService {
         return List.copyOf(latestByMeasurement.values());
     }
 
+    @Autowired(required = false)
+    public void setIoConcurrency(@org.springframework.beans.factory.annotation.Qualifier("ioConcurrency") ConcurrentIo ioConcurrency) {
+        this.ioConcurrency = ioConcurrency;
+    }
+
+    private <T> List<T> runParallelIo(List<java.util.function.Supplier<T>> tasks) {
+        if (ioConcurrency != null) {
+            return ioConcurrency.runAll(tasks);
+        }
+        try (ConcurrentIo local = new ConcurrentIo()) {
+            return local.runAll(tasks);
+        }
+    }
+
     public Map<String, List<Map<String, Object>>> latestForFarm(String farmId, String uid) {
         authorization.requireFarmReadAccess(farmId, uid);
         Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
@@ -266,22 +282,34 @@ public class SoilTelemetryService {
         if (farmFields == null || farmFields.isEmpty()) {
             return results;
         }
-        for (Field f : farmFields) {
-            if (f.getStatus() == FieldStatus.ARCHIVED) {
-                continue;
-            }
+        List<Field> activeFields = farmFields.stream()
+                .filter(f -> f.getStatus() != FieldStatus.ARCHIVED && f.getFieldId() != null && !f.getFieldId().isBlank())
+                .toList();
+        if (activeFields.isEmpty()) {
+            return results;
+        }
+
+        List<java.util.function.Supplier<List<Map<String, Object>>>> tasks = new ArrayList<>(activeFields.size());
+        for (Field f : activeFields) {
             String canonicalFieldId = f.getFieldId();
-            if (canonicalFieldId == null || canonicalFieldId.isBlank()) {
-                continue;
-            }
-            try {
-                List<Map<String, Object>> latestReadings = latest(farmId, canonicalFieldId, uid);
-                results.put(canonicalFieldId, latestReadings);
+            tasks.add(() -> {
+                try {
+                    return latest(farmId, canonicalFieldId, uid);
+                } catch (UnauthorizedResourceAccessException ignored) {
+                    // Assigned farmers can only read their explicitly authorized fields.
+                    return null;
+                }
+            });
+        }
+        List<List<Map<String, Object>>> fieldResults = runParallelIo(tasks);
+        for (int i = 0; i < activeFields.size(); i++) {
+            List<Map<String, Object>> latestReadings = fieldResults.get(i);
+            if (latestReadings != null) {
+                Field f = activeFields.get(i);
+                results.put(f.getFieldId(), latestReadings);
                 if (f.getLocalFieldId() != null && !f.getLocalFieldId().isBlank() && !results.containsKey(f.getLocalFieldId())) {
                     results.put(f.getLocalFieldId(), latestReadings);
                 }
-            } catch (UnauthorizedResourceAccessException ignored) {
-                // Assigned farmers can only read their explicitly authorized fields.
             }
         }
         return results;
