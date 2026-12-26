@@ -129,8 +129,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DatabaseUnavailableException.class)
     public ResponseEntity<ApiResponse<Void>> handleDatabaseUnavailableException(DatabaseUnavailableException ex) {
         log.error("Database unavailable: {}", ex.getMessage());
+        boolean quotaExceeded = isQuotaExceeded(ex);
+        String message = quotaExceeded
+                ? "Database quota temporarily exceeded. Please wait for quota reset or upgrade the database tier."
+                : "Database service is currently unavailable. Please try again shortly.";
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .body(ApiResponse.failure("Database service is currently unavailable. Please try again shortly."));
+                .body(ApiResponse.failure(message));
+    }
+
+    private static boolean isQuotaExceeded(Throwable ex) {
+        Throwable cur = ex;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String upper = msg.toUpperCase();
+                if (upper.contains("RESOURCE_EXHAUSTED") || upper.contains("QUOTA EXCEEDED")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     @ExceptionHandler(MonitoringServiceUnavailableException.class)
