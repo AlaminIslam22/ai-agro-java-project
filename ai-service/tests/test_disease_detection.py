@@ -92,7 +92,18 @@ def test_availability_and_multipart_endpoint_with_real_model(monkeypatch):
     assert avail_json["status"] == "AVAILABLE"
     assert avail_json["class_count"] == 94
 
-    img = np.full((128, 128, 3), 100, dtype=np.uint8)
+    # Blank solid-color image must be rejected honestly instead of returning a bogus diagnosis.
+    blank_jpg = _encode_image(np.full((128, 128, 3), 100, dtype=np.uint8), ".jpg")
+    blank_resp = client.post(
+        "/api/v1/inference/disease",
+        files={"file": ("blank.jpg", blank_jpg, "image/jpeg")},
+        headers={"X-AI-Service-Key": "test-key"},
+    )
+    assert blank_resp.status_code == 422
+    assert blank_resp.json()["detail"]["code"] == "BLANK_IMAGE"
+
+    rng = np.random.default_rng(123)
+    img = rng.integers(0, 255, size=(128, 128, 3), dtype=np.uint8)
     jpg_bytes = _encode_image(img, ".jpg")
     resp = client.post(
         "/api/v1/inference/disease",
