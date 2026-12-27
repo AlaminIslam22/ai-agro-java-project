@@ -10,7 +10,9 @@ export const AddFieldPage: React.FC = () => {
   const { activeFarm } = useFarm();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const canCreateIoTField = user?.activeRoles?.includes('FARM_OWNER') ?? false;
+  const canCreateIoTField =
+    Boolean(user?.activeRoles?.includes('FARM_OWNER')) ||
+    Boolean(activeFarm && user?.uid && activeFarm.ownerUid === user.uid);
 
   const [name, setName] = useState('');
   const [creationMode, setCreationMode] = useState<'REGULAR' | 'AUTOMATIC_IOT'>('REGULAR');
