@@ -24,7 +24,7 @@ interface FarmContextType {
 const FarmContext = createContext<FarmContextType | undefined>(undefined);
 
 export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, refreshProfile } = useAuth();
   const [farms, setFarms] = useState<Farm[]>([]);
   const [activeFarmId, setActiveFarmIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -100,7 +100,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(resp.message || 'Failed to create farm');
     }
     const newFarm = resp.data;
-    await refreshFarms();
+    await Promise.allSettled([refreshFarms(), refreshProfile()]);
     setActiveFarmId(newFarm.farmId);
     return newFarm;
   };
