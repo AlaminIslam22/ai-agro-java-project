@@ -1,0 +1,1093 @@
+{
+  "model": "v2_7_a_flat94_fieldaug_2026-12-24",
+  "account": "suyabamins@gmail.com",
+  "runtime": "Tesla T4",
+  "init": "V2.6 model.keras (models/v2_6_94class_20261221_v2) base+94 head",
+  "classes": [
+    "Jute__Cercospora_Leaf_Spot",
+    "Jute__Golden_Mosaic",
+    "Jute__Healthy_Leaf",
+    "Mango__Anthracnose",
+    "Mango__Bacterial Canker",
+    "Mango__Cutting Weevil",
+    "Mango__Die Back",
+    "Mango__Gall Midge",
+    "Mango__Healthy",
+    "Mango__Powdery Mildew",
+    "Mango__Sooty Mould",
+    "Rice__Blast",
+    "Rice__Brown_spot",
+    "Rice__Healthy",
+    "Rice__Leaf_smut",
+    "Rice__Rice_Tungro",
+    "Rice__Sheath_blight",
+    "Tomato__Bacterial_Spot",
+    "Tomato__Blight_Leaf",
+    "Tomato__Fusarium_Wilt",
+    "Tomato__Healthy",
+    "Tomato__Leaf_Curl",
+    "Tomato__Mosaic_Virus",
+    "Tomato__Septoria_Leaf_Spot",
+    "Tomato__Shot_Hole_Disease",
+    "Tomato__Yellow_Leaf",
+    "Beans__Bean_Blight",
+    "Beans__Bean_Fresh_Leaf",
+    "Beans__Bean_Mosaic_Virus",
+    "Beans__Bean_Rust",
+    "Beans__Cowpea_Bacterial_wilt",
+    "Beans__Cowpea_Fresh_Leaf",
+    "Beans__Cowpea_Mosaic_virus",
+    "Beans__Cowpea_Septoria_leaf_spot",
+    "Chilli__Bacterial_Spot",
+    "Chilli__Cercospora_Leaf_Spot",
+    "Chilli__Curl_Virus",
+    "Chilli__Healthy_Leaf",
+    "Chilli__Nutrition_Deficiency",
+    "Chilli__Powdery_Mildew",
+    "Eggplant__Insect_pest_disease",
+    "Eggplant__Leaf_spot_Disease",
+    "Eggplant__Mosaic_virus_Disease",
+    "Eggplant__healthy_leaf",
+    "Eggplant__wilt_Disease",
+    "Papaya__Anthracnose",
+    "Papaya__BacterialSpot",
+    "Papaya__Curl",
+    "Papaya__Healthy",
+    "Papaya__Mealybug",
+    "Papaya__Mite_disease",
+    "Papaya__Mosaic",
+    "Papaya__Ringspot",
+    "Guava__Anthracnose",
+    "Guava__Dried",
+    "Guava__Healthy",
+    "Guava__Insect_Infestation",
+    "Guava__Senescence",
+    "Guava__Sooty_Mould",
+    "Jackfruit__Blight",
+    "Jackfruit__Dried",
+    "Jackfruit__Fungal_Spot",
+    "Jackfruit__Healthy",
+    "Jackfruit__Leaf_Miner",
+    "Jackfruit__Pest_Damage",
+    "Cabbage__Altenaria_spot",
+    "Cabbage__Alternaria_rot",
+    "Cabbage__Alternaria_spot",
+    "Cabbage__Black_rot",
+    "Cabbage__Healthy",
+    "Cabbage__downy_mildew_cropped_augmented_extracted",
+    "Cabbage__downy_mildew_flipped_augmented_extracted",
+    "Cabbage__downy_mildew_rotated_augmented_extracted",
+    "Okra__Fruit_Rot",
+    "Okra__Healthy_Leaf",
+    "Okra__Insects_Eaten_Leaf",
+    "Okra__Leaf_Curl",
+    "Okra__Leaf_Spot",
+    "Okra__Yellow_Vein_Mosaic_Virus",
+    "Maize__Fall_Armyworm",
+    "Maize__Gray_Spot",
+    "Maize__Healthy",
+    "Maize__Leaf_Blight",
+    "Cassava__CB_Cassava_Blight",
+    "Cassava__CM_Cassava_Mosaic",
+    "Cassava__Healthy_leaf",
+    "Cauliflower__Bacterial_Spot_Rot",
+    "Cauliflower__Black_Rot",
+    "Cauliflower__Downy_Mildew",
+    "Cauliflower__Healthy_Fruit",
+    "Banana__cordana",
+    "Banana__fresh",
+    "Banana__pestalotiopsis",
+    "Banana__sigatoka"
+  ],
+  "n_classes": 94,
+  "input": [
+    224,
+    224,
+    3
+  ],
+  "input_range": "RGB float32 0-255, do not divide by 255; EfficientNet preprocessing inside base",
+  "manifest": "datasets/manifests/v2_7_2026-12-24_v1/V2_7_COMBINED_MANIFEST_PROPOSAL_v1.csv",
+  "splits": {
+    "train": 38024,
+    "validation": 8624,
+    "test": 8766,
+    "reserve_unused": 33668
+  },
+  "augmentation": "train only: 256 center-crop cache -> RandomCrop224, RandomFlip horiz, RandomRotation0.12, RandomTranslation0.12, RandomZoom(-0.25,0.15), RandomBrightness0.25(0-255), RandomContrast0.25, RandomColorJitter skipped (API arg error), 25% downscale-upscale+Gaussian noise sigma8 in generator; val/test deterministic direct resize224",
+  "class_balancing": "sqrt inverse-frequency class weights clip[0.5,4] mean-normalized as sample weights",
+  "batch": 64,
+  "seed": 42,
+  "stageA": "3 epochs head-only LR2e-4 base frozen",
+  "stageB": "max14 epochs unfreeze last40 EfficientNet layers excl BatchNorm, cosine LR6e-5 alpha0.05, patience5, early stopped",
+  "selection": "validation macroF1 + 0.05*weak-crop macroF1",
+  "best_epoch": 1,
+  "epochs_run": 8,
+  "history": [
+    {
+      "stage": "A",
+      "epoch_global": 1,
+      "epoch_stage": 1,
+      "train_loss": 0.22336754202842712,
+      "train_acc": 0.8895434737205505,
+      "val_acc": 0.8962198515769945,
+      "val_macro_f1": 0.878249564256747,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.40579873614315715,
+      "selection_score": 0.8985395010639049,
+      "lr": 0.00019999999494757503,
+      "elapsed_sec": 277.6,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.9375,
+          "macro_f1": 0.753215284249767
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9908256880733946,
+          "macro_f1": 0.9908029779362327
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.7523302263648469,
+          "macro_f1": 0.40579873614315715
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9705882352941176,
+          "macro_f1": 0.9644444444444445
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.9017632241813602,
+          "macro_f1": 0.4662380325820093
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.94921875,
+          "macro_f1": 0.954061127153209
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9822485207100592,
+          "macro_f1": 0.6973186133536606
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9801699716713881,
+          "macro_f1": 0.9826051338268984
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.972318339100346,
+          "macro_f1": 0.9616605616605618
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8257575757575758,
+          "macro_f1": 0.4183307731694828
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9407665505226481,
+          "macro_f1": 0.7550478429112346
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9685534591194969,
+          "macro_f1": 0.7791675885658711
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.8993506493506493,
+          "macro_f1": 0.7719558982302778
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9345279117849759,
+          "macro_f1": 0.6266401881043968
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7865640307907628,
+          "macro_f1": 0.7593157812109648
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.8031496062992126,
+          "macro_f1": 0.6864250338739121
+        }
+      }
+    },
+    {
+      "stage": "A",
+      "epoch_global": 2,
+      "epoch_stage": 2,
+      "train_loss": 0.18905626237392426,
+      "train_acc": 0.9004049897193909,
+      "val_acc": 0.8961038961038961,
+      "val_macro_f1": 0.8673837229988449,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.3555935539561907,
+      "selection_score": 0.8851634006966544,
+      "lr": 0.00019999999494757503,
+      "elapsed_sec": 484.7,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.9375,
+          "macro_f1": 0.753215284249767
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9938837920489296,
+          "macro_f1": 0.9939056200283317
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.7456724367509987,
+          "macro_f1": 0.3555935539561907
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9411764705882353,
+          "macro_f1": 0.9305555555555555
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.8992443324937027,
+          "macro_f1": 0.46375918585903037
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.9518229166666666,
+          "macro_f1": 0.9559337085926117
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9881656804733728,
+          "macro_f1": 0.7049105863516312
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9773371104815864,
+          "macro_f1": 0.9798393157351896
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9619377162629758,
+          "macro_f1": 0.9484211146459289
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8333333333333334,
+          "macro_f1": 0.36302828823837224
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9442508710801394,
+          "macro_f1": 0.7583244734424096
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9654088050314465,
+          "macro_f1": 0.8612545528253004
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.9050324675324676,
+          "macro_f1": 0.7772037777265608
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.937973811164714,
+          "macro_f1": 0.6288189235739379
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7893631910426872,
+          "macro_f1": 0.7630210011878051
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7007874015748031,
+          "macro_f1": 0.5940758704489928
+        }
+      }
+    },
+    {
+      "stage": "A",
+      "epoch_global": 3,
+      "epoch_stage": 3,
+      "train_loss": 0.17278993129730225,
+      "train_acc": 0.907453179359436,
+      "val_acc": 0.8954081632653061,
+      "val_macro_f1": 0.8727045365934408,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.3508275191045125,
+      "selection_score": 0.8902459125486665,
+      "lr": 0.00019999999494757503,
+      "elapsed_sec": 685.4,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.921875,
+          "macro_f1": 0.7415325670498084
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9954128440366973,
+          "macro_f1": 0.9954778249972758
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.7549933422103862,
+          "macro_f1": 0.3508275191045125
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9705882352941176,
+          "macro_f1": 0.9644444444444445
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.9042821158690176,
+          "macro_f1": 0.4134041428978296
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.9583333333333334,
+          "macro_f1": 0.9617034938603539
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.985207100591716,
+          "macro_f1": 0.8154067571410796
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9773371104815864,
+          "macro_f1": 0.9799922067138125
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9515570934256056,
+          "macro_f1": 0.937590266875981
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8333333333333334,
+          "macro_f1": 0.6280234315948602
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9442508710801394,
+          "macro_f1": 0.7589926166922092
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9622641509433962,
+          "macro_f1": 0.858549597987865
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.8993506493506493,
+          "macro_f1": 0.7715573487496504
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9331495520330806,
+          "macro_f1": 0.5782147975413969
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7830650804758572,
+          "macro_f1": 0.7581083160133103
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7559055118110236,
+          "macro_f1": 0.6298384814326844
+        }
+      }
+    },
+    {
+      "stage": "B",
+      "epoch_global": 4,
+      "epoch_stage": 1,
+      "train_loss": 0.1701500117778778,
+      "train_acc": 0.9093730449676514,
+      "val_acc": 0.8929730983302412,
+      "val_macro_f1": 0.8646521265251975,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.3199826165321175,
+      "selection_score": 0.8806512573518034,
+      "lr": 5.928544487687759e-05,
+      "elapsed_sec": 913.0,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.921875,
+          "macro_f1": 0.7415325670498084
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9908256880733946,
+          "macro_f1": 0.9908507269491251
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.7203728362183754,
+          "macro_f1": 0.3199826165321175
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9411764705882353,
+          "macro_f1": 0.9305555555555555
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.924433249370277,
+          "macro_f1": 0.4708933898527817
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.9309895833333334,
+          "macro_f1": 0.9340849984884776
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.985207100591716,
+          "macro_f1": 0.8154067571410796
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9745042492917847,
+          "macro_f1": 0.9776794192954981
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9584775086505191,
+          "macro_f1": 0.9470347113204257
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8181818181818182,
+          "macro_f1": 0.4953741496598639
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9337979094076655,
+          "macro_f1": 0.7494999052070196
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9811320754716981,
+          "macro_f1": 0.874427906041866
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.911525974025974,
+          "macro_f1": 0.781192433720702
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9283252929014473,
+          "macro_f1": 0.6794550032346108
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7928621413575927,
+          "macro_f1": 0.7628637055653428
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7401574803149606,
+          "macro_f1": 0.5883685331982547
+        }
+      }
+    },
+    {
+      "stage": "B",
+      "epoch_global": 5,
+      "epoch_stage": 2,
+      "train_loss": 0.14416469633579254,
+      "train_acc": 0.9187618494033813,
+      "val_acc": 0.8891465677179963,
+      "val_macro_f1": 0.8619590363495536,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.3567770872881621,
+      "selection_score": 0.8797978907139617,
+      "lr": 5.7177610869985074e-05,
+      "elapsed_sec": 1122.8,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.9375,
+          "macro_f1": 0.9333354091418608
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9892966360856269,
+          "macro_f1": 0.9891639500856034
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.6884154460719041,
+          "macro_f1": 0.3567770872881621
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9705882352941176,
+          "macro_f1": 0.9644444444444445
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.9219143576826196,
+          "macro_f1": 0.469697661673365
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.93359375,
+          "macro_f1": 0.9364865650100636
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9881656804733728,
+          "macro_f1": 0.8198469706109774
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9830028328611898,
+          "macro_f1": 0.9845593359094503
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9584775086505191,
+          "macro_f1": 0.9459190464752526
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8333333333333334,
+          "macro_f1": 0.5045019018729838
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9442508710801394,
+          "macro_f1": 0.7589926166922092
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9716981132075472,
+          "macro_f1": 0.8670872534822796
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.911525974025974,
+          "macro_f1": 0.7814609308031918
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9352170916609235,
+          "macro_f1": 0.6275863393506681
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7760671798460462,
+          "macro_f1": 0.750699684816727
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7165354330708661,
+          "macro_f1": 0.5056319067711472
+        }
+      }
+    },
+    {
+      "stage": "B",
+      "epoch_global": 6,
+      "epoch_stage": 3,
+      "train_loss": 0.12924423813819885,
+      "train_acc": 0.9278087615966797,
+      "val_acc": 0.8891465677179963,
+      "val_macro_f1": 0.8652031207276962,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.33243039245734873,
+      "selection_score": 0.8818246403505636,
+      "lr": 5.378219793783501e-05,
+      "elapsed_sec": 1332.6,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.9375,
+          "macro_f1": 0.9356060606060607
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9908256880733946,
+          "macro_f1": 0.9908386225360517
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.6857523302263648,
+          "macro_f1": 0.33243039245734873
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9411764705882353,
+          "macro_f1": 0.9305555555555555
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.8992443324937027,
+          "macro_f1": 0.5283339257605059
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.9505208333333334,
+          "macro_f1": 0.9507478172075182
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9881656804733728,
+          "macro_f1": 0.9815200141740853
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9830028328611898,
+          "macro_f1": 0.9848314900667064
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9584775086505191,
+          "macro_f1": 0.9470347113204257
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8257575757575758,
+          "macro_f1": 0.49997818142148037
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9407665505226481,
+          "macro_f1": 0.7564233228145029
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9716981132075472,
+          "macro_f1": 0.975017537994022
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.9090909090909091,
+          "macro_f1": 0.9090450612808888
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9283252929014473,
+          "macro_f1": 0.6228451521640795
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7865640307907628,
+          "macro_f1": 0.7639502611135246
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7007874015748031,
+          "macro_f1": 0.5869824640914473
+        }
+      }
+    },
+    {
+      "stage": "B",
+      "epoch_global": 7,
+      "epoch_stage": 4,
+      "train_loss": 0.12464798241853714,
+      "train_acc": 0.9288870096206665,
+      "val_acc": 0.887291280148423,
+      "val_macro_f1": 0.865638547352956,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.3947650031585603,
+      "selection_score": 0.8853767975108839,
+      "lr": 4.926945621264167e-05,
+      "elapsed_sec": 1546.0,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.875,
+          "macro_f1": 0.7008844813722862
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9938837920489296,
+          "macro_f1": 0.9938568011684005
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.6950732356857523,
+          "macro_f1": 0.3947650031585603
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9411764705882353,
+          "macro_f1": 0.9305555555555555
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.9017632241813602,
+          "macro_f1": 0.528067101676859
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.9479166666666666,
+          "macro_f1": 0.9504855860395375
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9911242603550295,
+          "macro_f1": 0.9844513695259964
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9886685552407932,
+          "macro_f1": 0.9900184900929115
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9653979238754326,
+          "macro_f1": 0.9537669068599515
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8409090909090909,
+          "macro_f1": 0.8421011355793965
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9442508710801394,
+          "macro_f1": 0.7590121432085081
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9716981132075472,
+          "macro_f1": 0.8675692082659296
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.9025974025974026,
+          "macro_f1": 0.903156707348768
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9248793935217091,
+          "macro_f1": 0.6766899641782591
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7732680195941217,
+          "macro_f1": 0.7486135799783759
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7322834645669292,
+          "macro_f1": 0.5545411879721345
+        }
+      }
+    },
+    {
+      "stage": "B",
+      "epoch_global": 8,
+      "epoch_stage": 5,
+      "train_loss": 0.11110531538724899,
+      "train_acc": 0.937144935131073,
+      "val_acc": 0.8932050092764379,
+      "val_macro_f1": 0.8707307905855426,
+      "weak_crop": "Cabbage",
+      "weak_crop_macro_f1": 0.4138677064636045,
+      "selection_score": 0.8914241759087228,
+      "lr": 4.38656825281214e-05,
+      "elapsed_sec": 1753.7,
+      "per_crop": {
+        "Banana": {
+          "n": 64,
+          "acc": 0.90625,
+          "macro_f1": 0.7274725274725274
+        },
+        "Beans": {
+          "n": 654,
+          "acc": 0.9908256880733946,
+          "macro_f1": 0.9907461652111942
+        },
+        "Cabbage": {
+          "n": 751,
+          "acc": 0.7190412782956058,
+          "macro_f1": 0.4138677064636045
+        },
+        "Cassava": {
+          "n": 34,
+          "acc": 0.9705882352941176,
+          "macro_f1": 0.9644444444444445
+        },
+        "Cauliflower": {
+          "n": 397,
+          "acc": 0.9168765743073047,
+          "macro_f1": 0.41724981509927744
+        },
+        "Chilli": {
+          "n": 768,
+          "acc": 0.953125,
+          "macro_f1": 0.9530107674708188
+        },
+        "Eggplant": {
+          "n": 338,
+          "acc": 0.9881656804733728,
+          "macro_f1": 0.9789893617021278
+        },
+        "Guava": {
+          "n": 353,
+          "acc": 0.9801699716713881,
+          "macro_f1": 0.9825082290567364
+        },
+        "Jackfruit": {
+          "n": 289,
+          "acc": 0.9619377162629758,
+          "macro_f1": 0.9532934843645341
+        },
+        "Jute": {
+          "n": 132,
+          "acc": 0.8484848484848485,
+          "macro_f1": 0.6393923129051797
+        },
+        "Maize": {
+          "n": 287,
+          "acc": 0.9477351916376306,
+          "macro_f1": 0.7614449953217255
+        },
+        "Mango": {
+          "n": 318,
+          "acc": 0.9716981132075472,
+          "macro_f1": 0.867255772076674
+        },
+        "Okra": {
+          "n": 1232,
+          "acc": 0.9066558441558441,
+          "macro_f1": 0.9047007388166208
+        },
+        "Papaya": {
+          "n": 1451,
+          "acc": 0.9290144727773949,
+          "macro_f1": 0.6803206437654219
+        },
+        "Rice": {
+          "n": 1429,
+          "acc": 0.7851644506648006,
+          "macro_f1": 0.7620599147503606
+        },
+        "Tomato": {
+          "n": 127,
+          "acc": 0.7086614173228346,
+          "macro_f1": 0.5493479944599347
+        }
+      }
+    }
+  ],
+  "validation": {
+    "n": 8624,
+    "accuracy": 0.8962198515769945,
+    "macro_f1": 0.878249564256747,
+    "crop_accuracy": 0.9939703153988868,
+    "per_crop": {
+      "Banana": {
+        "n": 64,
+        "accuracy": 0.9375,
+        "macro_f1": 0.753215284249767
+      },
+      "Beans": {
+        "n": 654,
+        "accuracy": 0.9908256880733946,
+        "macro_f1": 0.9908029779362327
+      },
+      "Cabbage": {
+        "n": 751,
+        "accuracy": 0.7523302263648469,
+        "macro_f1": 0.40579873614315715
+      },
+      "Cassava": {
+        "n": 34,
+        "accuracy": 0.9705882352941176,
+        "macro_f1": 0.9644444444444445
+      },
+      "Cauliflower": {
+        "n": 397,
+        "accuracy": 0.9017632241813602,
+        "macro_f1": 0.4662380325820093
+      },
+      "Chilli": {
+        "n": 768,
+        "accuracy": 0.94921875,
+        "macro_f1": 0.954061127153209
+      },
+      "Eggplant": {
+        "n": 338,
+        "accuracy": 0.9822485207100592,
+        "macro_f1": 0.6973186133536606
+      },
+      "Guava": {
+        "n": 353,
+        "accuracy": 0.9801699716713881,
+        "macro_f1": 0.9826051338268984
+      },
+      "Jackfruit": {
+        "n": 289,
+        "accuracy": 0.972318339100346,
+        "macro_f1": 0.9616605616605618
+      },
+      "Jute": {
+        "n": 132,
+        "accuracy": 0.8257575757575758,
+        "macro_f1": 0.4183307731694828
+      },
+      "Maize": {
+        "n": 287,
+        "accuracy": 0.9407665505226481,
+        "macro_f1": 0.7550478429112346
+      },
+      "Mango": {
+        "n": 318,
+        "accuracy": 0.9685534591194969,
+        "macro_f1": 0.7791675885658711
+      },
+      "Okra": {
+        "n": 1232,
+        "accuracy": 0.8993506493506493,
+        "macro_f1": 0.7719558982302778
+      },
+      "Papaya": {
+        "n": 1451,
+        "accuracy": 0.9345279117849759,
+        "macro_f1": 0.6266401881043968
+      },
+      "Rice": {
+        "n": 1429,
+        "accuracy": 0.7865640307907628,
+        "macro_f1": 0.7593157812109648
+      },
+      "Tomato": {
+        "n": 127,
+        "accuracy": 0.8031496062992126,
+        "macro_f1": 0.6864250338739121
+      }
+    }
+  },
+  "test_once": {
+    "n": 8766,
+    "accuracy": 0.8956194387405887,
+    "macro_f1": 0.8760119385202608,
+    "crop_accuracy": 0.9957791467031714,
+    "per_crop": {
+      "Banana": {
+        "n": 63,
+        "accuracy": 0.8095238095238095,
+        "macro_f1": 0.8035714285714286
+      },
+      "Beans": {
+        "n": 656,
+        "accuracy": 0.9878048780487805,
+        "macro_f1": 0.9878037294589053
+      },
+      "Cabbage": {
+        "n": 754,
+        "accuracy": 0.7148541114058355,
+        "macro_f1": 0.4480951936343603
+      },
+      "Cassava": {
+        "n": 34,
+        "accuracy": 0.9705882352941176,
+        "macro_f1": 0.9654320987654321
+      },
+      "Cauliflower": {
+        "n": 398,
+        "accuracy": 0.9170854271356784,
+        "macro_f1": 0.4683217391149914
+      },
+      "Chilli": {
+        "n": 771,
+        "accuracy": 0.9507133592736705,
+        "macro_f1": 0.9519573598898613
+      },
+      "Eggplant": {
+        "n": 339,
+        "accuracy": 0.9941002949852508,
+        "macro_f1": 0.9895915678524375
+      },
+      "Guava": {
+        "n": 420,
+        "accuracy": 0.9833333333333333,
+        "macro_f1": 0.9829693859272745
+      },
+      "Jackfruit": {
+        "n": 287,
+        "accuracy": 0.9581881533101045,
+        "macro_f1": 0.9419649134349041
+      },
+      "Jute": {
+        "n": 134,
+        "accuracy": 0.8582089552238806,
+        "macro_f1": 0.6473960821786908
+      },
+      "Maize": {
+        "n": 287,
+        "accuracy": 0.9337979094076655,
+        "macro_f1": 0.9357808857808858
+      },
+      "Mango": {
+        "n": 317,
+        "accuracy": 0.9684542586750788,
+        "macro_f1": 0.8637651999003803
+      },
+      "Okra": {
+        "n": 1250,
+        "accuracy": 0.888,
+        "macro_f1": 0.5917299909647378
+      },
+      "Papaya": {
+        "n": 1468,
+        "accuracy": 0.9455040871934605,
+        "macro_f1": 0.8412706248406727
+      },
+      "Rice": {
+        "n": 1458,
+        "accuracy": 0.8106995884773662,
+        "macro_f1": 0.7871205625233122
+      },
+      "Tomato": {
+        "n": 130,
+        "accuracy": 0.6692307692307692,
+        "macro_f1": 0.5771763478666385
+      }
+    }
+  },
+  "v2_6_reference": {
+    "validation_acc": 0.9216,
+    "validation_macro_f1": 0.9038,
+    "test_acc": 0.9251,
+    "test_macro_f1": 0.9051
+  },
+  "comparison_vs_v2_6": {
+    "validation_acc_delta": -0.02538014842300551,
+    "validation_macro_f1_delta": -0.025550435743252997,
+    "test_acc_delta": -0.029480561259411342,
+    "test_macro_f1_delta": -0.02908806147973919
+  },
+  "external_pack": "94-image web pack exploratory only; not trained/tuned on",
+  "tflite": {
+    "val500_agree_n": 500,
+    "val500_agree_rate": 1.0,
+    "max_prob_diff": 2.3603439331054688e-05,
+    "float32_bytes": 16563216,
+    "dynamic_range_bytes": 4715160,
+    "deployable": true
+  },
+  "export_note": "fresh EfficientNetB0 base2, variables assigned by name+shape from trained base; skipped 0 preprocessing variables with default values"
+}

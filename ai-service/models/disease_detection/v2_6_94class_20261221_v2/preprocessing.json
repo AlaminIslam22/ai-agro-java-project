@@ -1,0 +1,10 @@
+{
+  "input_shape": [
+    224,
+    224,
+    3
+  ],
+  "color": "RGB",
+  "input_range": "0-255 float32, EfficientNet preprocessing inside model",
+  "rejection": "use metadata validation rejection_maxprob thresholds"
+}

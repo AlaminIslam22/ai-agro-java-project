@@ -1,0 +1,268 @@
+{
+  "model": "v2_5_26class_gpu_finetune_20261221_v1",
+  "base_model": "v2_4_26class_20261221_v2",
+  "account_gpu": "suyabamin01@gmail.com Tesla T4",
+  "recipe": "unfreeze last 40 EfficientNetB0 layers excl BatchNorm, augmentation flip/rot/trans/zoom/contrast, Adam cosine 8e-5, batch64, max20 epochs, sqrt class weights clip0.5-3 Tomato x2, selection val macroF1+0.2*Tomato val macroF1, no test tuning",
+  "epochs_run": 20,
+  "best_epoch": 16,
+  "history": [
+    {
+      "epoch": 1,
+      "val_acc": 0.7497507477567298,
+      "val_macro_f1": 0.7380515974758501,
+      "tomato_val_acc": 0.5748031496062992,
+      "tomato_val_macro_f1": 0.503937728937729,
+      "score": 0.8388391432633959,
+      "loss": 0.2924548387527466
+    },
+    {
+      "epoch": 2,
+      "val_acc": 0.7701894317048853,
+      "val_macro_f1": 0.7484009773026202,
+      "tomato_val_acc": 0.5511811023622047,
+      "tomato_val_macro_f1": 0.5016599293246732,
+      "score": 0.8487329631675549,
+      "loss": 0.2407003939151764
+    },
+    {
+      "epoch": 3,
+      "val_acc": 0.7906281156530409,
+      "val_macro_f1": 0.7580733497186143,
+      "tomato_val_acc": 0.5826771653543307,
+      "tomato_val_macro_f1": 0.504528266273956,
+      "score": 0.8589790029734055,
+      "loss": 0.22149643301963806
+    },
+    {
+      "epoch": 4,
+      "val_acc": 0.7866400797607178,
+      "val_macro_f1": 0.7451343906832005,
+      "tomato_val_acc": 0.5669291338582677,
+      "tomato_val_macro_f1": 0.5317288899624049,
+      "score": 0.8514801686756815,
+      "loss": 0.1998799741268158
+    },
+    {
+      "epoch": 5,
+      "val_acc": 0.7981056829511466,
+      "val_macro_f1": 0.7597218521263336,
+      "tomato_val_acc": 0.5826771653543307,
+      "tomato_val_macro_f1": 0.5048498289705187,
+      "score": 0.8606918179204374,
+      "loss": 0.19618883728981018
+    },
+    {
+      "epoch": 6,
+      "val_acc": 0.8070787637088733,
+      "val_macro_f1": 0.7706496517659146,
+      "tomato_val_acc": 0.6535433070866141,
+      "tomato_val_macro_f1": 0.521426091415464,
+      "score": 0.8749348700490074,
+      "loss": 0.18161483108997345
+    },
+    {
+      "epoch": 7,
+      "val_acc": 0.8090727816550349,
+      "val_macro_f1": 0.7706194668340612,
+      "tomato_val_acc": 0.6850393700787402,
+      "tomato_val_macro_f1": 0.5864556228849315,
+      "score": 0.8879105914110476,
+      "loss": 0.1723978966474533
+    },
+    {
+      "epoch": 8,
+      "val_acc": 0.8040877367896311,
+      "val_macro_f1": 0.7613606492742089,
+      "tomato_val_acc": 0.6614173228346457,
+      "tomato_val_macro_f1": 0.5604781347220468,
+      "score": 0.8734562762186182,
+      "loss": 0.16510416567325592
+    },
+    {
+      "epoch": 9,
+      "val_acc": 0.806580259222333,
+      "val_macro_f1": 0.7786495763994637,
+      "tomato_val_acc": 0.6850393700787402,
+      "tomato_val_macro_f1": 0.6026940640111995,
+      "score": 0.8991883892017036,
+      "loss": 0.161118283867836
+    },
+    {
+      "epoch": 10,
+      "val_acc": 0.8095712861415753,
+      "val_macro_f1": 0.7665942487935745,
+      "tomato_val_acc": 0.6771653543307087,
+      "tomato_val_macro_f1": 0.5732267346652318,
+      "score": 0.8812395957266209,
+      "loss": 0.15041020512580872
+    },
+    {
+      "epoch": 11,
+      "val_acc": 0.8120638085742772,
+      "val_macro_f1": 0.7551461592754934,
+      "tomato_val_acc": 0.6850393700787402,
+      "tomato_val_macro_f1": 0.5254860069667611,
+      "score": 0.8602433606688457,
+      "loss": 0.14439190924167633
+    },
+    {
+      "epoch": 12,
+      "val_acc": 0.810568295114656,
+      "val_macro_f1": 0.7513302078573574,
+      "tomato_val_acc": 0.6692913385826772,
+      "tomato_val_macro_f1": 0.5181293540625711,
+      "score": 0.8549560786698716,
+      "loss": 0.13784174621105194
+    },
+    {
+      "epoch": 13,
+      "val_acc": 0.8135593220338984,
+      "val_macro_f1": 0.7573068207291473,
+      "tomato_val_acc": 0.6692913385826772,
+      "tomato_val_macro_f1": 0.5321790265198225,
+      "score": 0.8637426260331118,
+      "loss": 0.13194003701210022
+    },
+    {
+      "epoch": 14,
+      "val_acc": 0.8165503489531406,
+      "val_macro_f1": 0.7825924817634871,
+      "tomato_val_acc": 0.6929133858267716,
+      "tomato_val_macro_f1": 0.5983053792730504,
+      "score": 0.9022535576180971,
+      "loss": 0.1335642784833908
+    },
+    {
+      "epoch": 15,
+      "val_acc": 0.8135593220338984,
+      "val_macro_f1": 0.7801035265528211,
+      "tomato_val_acc": 0.6929133858267716,
+      "tomato_val_macro_f1": 0.5948441381457751,
+      "score": 0.8990723541819762,
+      "loss": 0.1301761418581009
+    },
+    {
+      "epoch": 16,
+      "val_acc": 0.8090727816550349,
+      "val_macro_f1": 0.7897687200033771,
+      "tomato_val_acc": 0.7086614173228346,
+      "tomato_val_macro_f1": 0.6344723617425896,
+      "score": 0.916663192351895,
+      "loss": 0.1288825273513794
+    },
+    {
+      "epoch": 17,
+      "val_acc": 0.8090727816550349,
+      "val_macro_f1": 0.7854062026674633,
+      "tomato_val_acc": 0.7007874015748031,
+      "tomato_val_macro_f1": 0.6204822354948148,
+      "score": 0.9095026497664263,
+      "loss": 0.12683390080928802
+    },
+    {
+      "epoch": 18,
+      "val_acc": 0.8100697906281157,
+      "val_macro_f1": 0.7834854221181161,
+      "tomato_val_acc": 0.6850393700787402,
+      "tomato_val_macro_f1": 0.6068265311203782,
+      "score": 0.9048507283421918,
+      "loss": 0.12361197173595428
+    },
+    {
+      "epoch": 19,
+      "val_acc": 0.8080757726819542,
+      "val_macro_f1": 0.7819091465157878,
+      "tomato_val_acc": 0.6929133858267716,
+      "tomato_val_macro_f1": 0.6095744604741367,
+      "score": 0.9038240386106151,
+      "loss": 0.12271053344011307
+    },
+    {
+      "epoch": 20,
+      "val_acc": 0.8070787637088733,
+      "val_macro_f1": 0.7804981979150842,
+      "tomato_val_acc": 0.6929133858267716,
+      "tomato_val_macro_f1": 0.6056200452753955,
+      "score": 0.9016222069701634,
+      "loss": 0.12276222556829453
+    }
+  ],
+  "manifest_rows": 13375,
+  "split": {
+    "train": 9330,
+    "validation": 2006,
+    "test": 2039
+  },
+  "group_leakage": 0,
+  "sha_leakage": 0,
+  "validation": {
+    "n": 2006,
+    "accuracy": 0.8090727816550349,
+    "macro_f1": 0.7897687200033771,
+    "per_crop": {
+      "Jute": {
+        "n": 132,
+        "accuracy": 0.8712121212121212,
+        "macro_f1": 0.8737619863350856
+      },
+      "Mango": {
+        "n": 318,
+        "accuracy": 0.9654088050314465,
+        "macro_f1": 0.9684443160048122
+      },
+      "Rice": {
+        "n": 1429,
+        "accuracy": 0.7774667599720084,
+        "macro_f1": 0.7424824962267906
+      },
+      "Tomato": {
+        "n": 127,
+        "accuracy": 0.7086614173228346,
+        "macro_f1": 0.6344723617425896
+      }
+    }
+  },
+  "test": {
+    "n": 2039,
+    "accuracy": 0.8062775870524767,
+    "macro_f1": 0.7931245783130605,
+    "per_crop": {
+      "Jute": {
+        "n": 134,
+        "accuracy": 0.8656716417910447,
+        "macro_f1": 0.8689232578121467
+      },
+      "Mango": {
+        "n": 317,
+        "accuracy": 0.9652996845425867,
+        "macro_f1": 0.9680201863354037
+      },
+      "Rice": {
+        "n": 1458,
+        "accuracy": 0.779835390946502,
+        "macro_f1": 0.7599914724571915
+      },
+      "Tomato": {
+        "n": 130,
+        "accuracy": 0.6538461538461539,
+        "macro_f1": 0.6344843263640837
+      }
+    }
+  },
+  "baseline_v2_4": {
+    "validation_accuracy": 0.7662,
+    "validation_macro_f1": 0.6912,
+    "test_accuracy": 0.7705,
+    "test_macro_f1": 0.6887,
+    "tomato_test_accuracy": 0.4923,
+    "tomato_test_macro_f1": 0.3361
+  },
+  "tflite": {
+    "float32_bytes": 16203600,
+    "dynamic_range_bytes": 4615792,
+    "sample100_agreement": 1.0,
+    "sample100_max_abs_diff": 5.632638931274414e-06
+  },
+  "preprocessing": "RGB 224x224 float32 0-255, do not divide by 255",
+  "attribution": "Mango classes: Mango Leaf Disease Dataset DOI 10.17632/7ghdbftp54.1 CC BY 4.0; other classes AgroAI v2_3 corrected manifest"
+}

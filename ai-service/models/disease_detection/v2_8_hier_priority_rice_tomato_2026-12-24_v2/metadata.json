@@ -1,0 +1,194 @@
+{
+  "model": "v2_8_hier_priority_rice_tomato_2026-12-24",
+  "account": "suyabamin02@gmail.com",
+  "gpu": "Tesla T4",
+  "rows": 10468,
+  "train": 8921,
+  "val": 1547,
+  "locked_excluded": "TriCrop reserve 1454, Copallin test 965",
+  "crop_classes": [
+    "Rice",
+    "Tomato"
+  ],
+  "rice_classes": [
+    "Rice__Brown_Spot",
+    "Rice__Healthy",
+    "Rice__Rice_Blast"
+  ],
+  "tomato_classes": [
+    "Tomato__Healthy",
+    "Tomato__Septoria_Leaf_Spot",
+    "Tomato__Verticillium_Wilt"
+  ],
+  "preprocessing": "RGB direct resize 224x224 float32 0-255, no /255",
+  "best_epoch": 15,
+  "epochs": 15,
+  "validation": {
+    "crop_acc": 1.0,
+    "gated_top1": 0.9463477698771816,
+    "gated_top3": 1.0,
+    "mismatch_rate": 0.0,
+    "rejection": {
+      "0.5": {
+        "coverage": 1.0,
+        "accepted_gated_acc": 0.9463477698771816
+      },
+      "0.7": {
+        "coverage": 1.0,
+        "accepted_gated_acc": 0.9463477698771816
+      },
+      "0.8": {
+        "coverage": 1.0,
+        "accepted_gated_acc": 0.9463477698771816
+      },
+      "0.9": {
+        "coverage": 1.0,
+        "accepted_gated_acc": 0.9463477698771816
+      }
+    },
+    "per_crop": {
+      "Rice": {
+        "n": 675,
+        "crop_acc": 1.0,
+        "gated_disease_acc": 0.9674074074074074
+      },
+      "Tomato": {
+        "n": 872,
+        "crop_acc": 1.0,
+        "gated_disease_acc": 0.930045871559633
+      }
+    }
+  },
+  "calibration": [
+    {
+      "bin": 0.5,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.6,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.7,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.8,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.9,
+      "n": 1073,
+      "acc": 0.9394221808014911,
+      "mean_conf": 0.9998782873153687
+    }
+  ],
+  "tflite_bytes": 16122656,
+  "tflite_latency_ms": 24.021971225738525,
+  "tflite_agree": {
+    "crop": null,
+    "rice": null,
+    "tomato": null
+  },
+  "production_ready": false,
+  "note": "Not production-ready without verified field validation/API test; unknown/non-leaf rejection via confidence threshold only, no unknown training class in this manifest",
+  "rejection_joint": {
+    "0.5": {
+      "coverage": 1.0,
+      "accepted_gated_acc": 0.9463477698771816
+    },
+    "0.7": {
+      "coverage": 0.945054945054945,
+      "accepted_gated_acc": 0.9678522571819426
+    },
+    "0.8": {
+      "coverage": 0.9172592113768584,
+      "accepted_gated_acc": 0.9739252995066948
+    },
+    "0.9": {
+      "coverage": 0.8674854557207499,
+      "accepted_gated_acc": 0.9821162444113264
+    }
+  },
+  "calibration_joint": [
+    {
+      "bin": 0.0,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.1,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.2,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.3,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.4,
+      "n": 0,
+      "acc": null,
+      "mean_conf": null
+    },
+    {
+      "bin": 0.5,
+      "n": 32,
+      "acc": 0.5625,
+      "mean_conf": 0.5542216897010803
+    },
+    {
+      "bin": 0.6,
+      "n": 53,
+      "acc": 0.5849056603773585,
+      "mean_conf": 0.65053391456604
+    },
+    {
+      "bin": 0.7,
+      "n": 43,
+      "acc": 0.7674418604651163,
+      "mean_conf": 0.7517961859703064
+    },
+    {
+      "bin": 0.8,
+      "n": 77,
+      "acc": 0.8311688311688312,
+      "mean_conf": 0.8556513786315918
+    },
+    {
+      "bin": 0.9,
+      "n": 1339,
+      "acc": 0.9820761762509336,
+      "mean_conf": 0.9918770790100098
+    }
+  ],
+  "tflite_agree_val500": {
+    "crop": 1.0,
+    "rice": 1.0,
+    "tomato": 1.0
+  },
+  "tflite_output_mapping": {
+    "crop": "StatefulPartitionedCall_1:0",
+    "rice": "StatefulPartitionedCall_1:1",
+    "tomato": "StatefulPartitionedCall_1:2"
+  },
+  "export_note": "v1 export used fresh-base weight copy and disagreed; v2 exports trained inference model directly and is authoritative"
+}

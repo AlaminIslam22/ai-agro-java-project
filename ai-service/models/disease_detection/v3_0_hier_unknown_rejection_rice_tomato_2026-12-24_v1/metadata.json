@@ -1,0 +1,576 @@
+{
+  "model": "v3_0_hier_unknown_rejection_rice_tomato_2026-12-24_v1",
+  "version": "v3.0",
+  "account": "suyabamins@gmail.com",
+  "runtime": "CPU",
+  "base_model": "models/v2_8_hier_priority_rice_tomato_2026-12-24_v2",
+  "design": "separate gate on frozen v2.8 backbone; backbone+crop(first2)+rice+tomato heads frozen",
+  "selected_gate": "mlp128_unknown1.5",
+  "selected_config": {
+    "name": "mlp128_unknown1.5",
+    "hidden": 128,
+    "unknown_weight": 1.5,
+    "lr": 0.003,
+    "epochs": 25,
+    "dropout": 0.25
+  },
+  "threshold": 0.04690677491779687,
+  "threshold_selection": "validation only objective unknown_rejection-2*false_rejection",
+  "classes": {
+    "gate": [
+      "known",
+      "unknown"
+    ],
+    "crop": [
+      "Rice",
+      "Tomato",
+      "Unknown"
+    ],
+    "rice": [
+      "Rice__Brown_Spot",
+      "Rice__Healthy",
+      "Rice__Rice_Blast"
+    ],
+    "tomato": [
+      "Tomato__Healthy",
+      "Tomato__Septoria_Leaf_Spot",
+      "Tomato__Verticillium_Wilt"
+    ]
+  },
+  "preprocessing": "RGB 224x224 float32 0-255, no /255",
+  "disclaimer": "AI-assisted leaf image screening only; not a definitive diagnosis. Confirm with a qualified agronomist/plant pathologist before treatment.",
+  "unknown_data": {
+    "final": 4732,
+    "splits": {
+      "train": 3226,
+      "test": 753,
+      "validation": 753
+    },
+    "categories": {
+      "unsupported_mango": 990,
+      "unsupported_chilli_leaf": 990,
+      "unsupported_jute": 765,
+      "fruit": 737,
+      "nonleaf_object_building": 423,
+      "nonleaf_person_hand": 236,
+      "nonleaf_animal": 214,
+      "nonleaf_vehicle_road": 208,
+      "nonleaf_other": 102,
+      "nonleaf_food": 50,
+      "nonleaf_weed_other_leaf": 17
+    },
+    "by_source": {
+      "tricrop_field_m4m6j2tjfj_v5": 1712,
+      "coco_val2017": 1265,
+      "drive_raw_mango": 990,
+      "drive_raw_jute": 765
+    },
+    "nonleaf_final": 1250,
+    "audit": {
+      "raw": 32044,
+      "corrupt": 0,
+      "unique_sha": 26093,
+      "overlap_hier_sha": 0,
+      "overlap_hier_dhash": 0,
+      "overlap_locked_reserve_sha": 0,
+      "overlap_locked_reserve_dhash": 0,
+      "overlap_v29test_sha": 1171,
+      "overlap_v29test_dhash": 1654,
+      "by_category": {
+        "unsupported_mango": 19857,
+        "unsupported_chilli_leaf": 7384,
+        "fruit": 2653,
+        "unsupported_jute": 900,
+        "nonleaf_object_building": 423,
+        "nonleaf_person_hand": 236,
+        "nonleaf_animal": 214,
+        "nonleaf_vehicle_road": 208,
+        "nonleaf_other": 102,
+        "nonleaf_food": 50,
+        "nonleaf_weed_other_leaf": 17
+      },
+      "by_license": {
+        "as recorded in v2.9 unknown audit": 20757,
+        "CC BY 4.0": 10022,
+        "Attribution License": 848,
+        "Attribution-ShareAlike License": 412,
+        "No known copyright restrictions": 5
+      },
+      "by_source": {
+        "drive_raw_mango": 19857,
+        "tricrop_field_m4m6j2tjfj_v5": 10022,
+        "coco_val2017": 1265,
+        "drive_raw_jute": 900
+      },
+      "deletions": [
+        {
+          "path": "/content/v3_stage/coco/val2017.zip",
+          "bytes": 815585330,
+          "reason": "temporary staging zip after extraction"
+        },
+        {
+          "path": "/content/v3_stage/coco/ann.zip",
+          "bytes": 252907541,
+          "reason": "temporary staging zip after extraction"
+        },
+        {
+          "path": "/content/v3_stage/tricrop/5.zip",
+          "bytes": 2011809083,
+          "reason": "temporary staging zip after extraction"
+        }
+      ],
+      "locked_reserve_training_use": false,
+      "copallin_test_training_use": false,
+      "external94_use": false
+    }
+  },
+  "validation": {
+    "disease_frozen_v28": {
+      "crop_acc_known": 0.9993535875888817,
+      "gated_top1_known": 0.7769877181641888,
+      "gated_top3_known": 1.0,
+      "n_known_val": 1547
+    },
+    "configs": {
+      "linear_unknown1.5": {
+        "threshold": 0.0977128154910989,
+        "unknown_rejection_rate": 0.9893758300132802,
+        "false_rejection_rate": 0.008403361344537815,
+        "objective": 0.9725691073242045,
+        "coverage_known": 0.9915966386554622,
+        "name": "linear_unknown1.5",
+        "hidden": 0,
+        "unknown_weight": 1.5,
+        "lr": 0.003,
+        "epochs": 25,
+        "dropout": 0.0
+      },
+      "mlp128_unknown1.5": {
+        "threshold": 0.04690677491779687,
+        "unknown_rejection_rate": 0.9946879150066401,
+        "false_rejection_rate": 0.0019392372333548805,
+        "objective": 0.9908094405399304,
+        "coverage_known": 0.9980607627666451,
+        "name": "mlp128_unknown1.5",
+        "hidden": 128,
+        "unknown_weight": 1.5,
+        "lr": 0.003,
+        "epochs": 25,
+        "dropout": 0.25
+      },
+      "mlp128_unknown2.5_lr001": {
+        "threshold": 0.6256905328263114,
+        "unknown_rejection_rate": 0.9933598937583001,
+        "false_rejection_rate": 0.002585649644473174,
+        "objective": 0.9881885944693538,
+        "coverage_known": 0.9974143503555268,
+        "name": "mlp128_unknown2.5_lr001",
+        "hidden": 128,
+        "unknown_weight": 2.5,
+        "lr": 0.001,
+        "epochs": 40,
+        "dropout": 0.25
+      },
+      "linear_unknown2.5": {
+        "threshold": 0.42914817720052517,
+        "unknown_rejection_rate": 0.9920318725099602,
+        "false_rejection_rate": 0.01098901098901099,
+        "objective": 0.9700538505319382,
+        "coverage_known": 0.989010989010989,
+        "name": "linear_unknown2.5",
+        "hidden": 0,
+        "unknown_weight": 2.5,
+        "lr": 0.001,
+        "epochs": 40,
+        "dropout": 0.0
+      },
+      "diag_mahalanobis": {
+        "threshold": 1.3776879465304428,
+        "unknown_rejection_rate": 0.750332005312085,
+        "false_rejection_rate": 0.13251454427925016,
+        "objective": 0.48530291675358467,
+        "coverage_known": 0.8674854557207499,
+        "name": "diag_mahalanobis"
+      },
+      "energy_crop_logits": {
+        "threshold": -3.695033441926966,
+        "unknown_rejection_rate": 0.46879150066401065,
+        "false_rejection_rate": 0.08274078862314156,
+        "objective": 0.30330992341772756,
+        "coverage_known": 0.9172592113768584,
+        "name": "energy_crop_logits"
+      }
+    }
+  },
+  "final_reporting_only": {
+    "unknown_test": {
+      "n": 753,
+      "unknown_rejection_rate": 0.99867197875166,
+      "per_category": {
+        "fruit": {
+          "n": 111,
+          "rejection": 1.0
+        },
+        "nonleaf_animal": {
+          "n": 32,
+          "rejection": 1.0
+        },
+        "nonleaf_food": {
+          "n": 8,
+          "rejection": 1.0
+        },
+        "nonleaf_object_building": {
+          "n": 63,
+          "rejection": 1.0
+        },
+        "nonleaf_other": {
+          "n": 15,
+          "rejection": 1.0
+        },
+        "nonleaf_person_hand": {
+          "n": 35,
+          "rejection": 1.0
+        },
+        "nonleaf_vehicle_road": {
+          "n": 31,
+          "rejection": 1.0
+        },
+        "nonleaf_weed_other_leaf": {
+          "n": 3,
+          "rejection": 1.0
+        },
+        "unsupported_chilli_leaf": {
+          "n": 170,
+          "rejection": 1.0
+        },
+        "unsupported_jute": {
+          "n": 115,
+          "rejection": 0.991304347826087
+        },
+        "unsupported_mango": {
+          "n": 170,
+          "rejection": 1.0
+        }
+      },
+      "nonleaf_n": 187,
+      "nonleaf_rejection": 1.0,
+      "blurry_distant_rejection": 1.0
+    },
+    "v29_unknown_test_resolved": {
+      "n_resolved": 762,
+      "n_v29_test_total": 1043,
+      "unknown_rejection_rate": 0.9960629921259843,
+      "per_category": {
+        "fruit": {
+          "n": 127,
+          "rejection": 1.0
+        },
+        "unsupported_chilli_leaf": {
+          "n": 250,
+          "rejection": 0.996
+        },
+        "unsupported_jute": {
+          "n": 135,
+          "rejection": 0.9925925925925926
+        },
+        "unsupported_mango": {
+          "n": 250,
+          "rejection": 0.996
+        }
+      },
+      "note": "SHA-resolved; excluded from v3 train/val/test; final only"
+    },
+    "tricrop_locked_tomato_reserve": {
+      "n": 1454,
+      "crop_acc": 1.0,
+      "crop_mismatch_rate": 0.0,
+      "gated_top1": 0.9154057771664375,
+      "gated_top3": 1.0,
+      "false_rejection_rate": 0.03370013755158184,
+      "coverage": 0.9662998624484181,
+      "accepted_top1": 0.9167259786476868,
+      "per_class": {
+        "Tomato__Healthy": {
+          "n": 537,
+          "acc": 0.9869646182495344,
+          "false_rejection": 0.0148975791433892
+        },
+        "Tomato__Septoria_Leaf_Spot": {
+          "n": 647,
+          "acc": 0.8964451313755796,
+          "false_rejection": 0.0633693972179289
+        },
+        "Tomato__Verticillium_Wilt": {
+          "n": 270,
+          "acc": 0.8185185185185185,
+          "false_rejection": 0.0
+        }
+      },
+      "calibration_joint": [
+        {
+          "bin": 0.0,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.1,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.2,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.3,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.4,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.5,
+          "n": 54,
+          "acc": 0.5
+        },
+        {
+          "bin": 0.6,
+          "n": 67,
+          "acc": 0.6417910447761194
+        },
+        {
+          "bin": 0.7,
+          "n": 78,
+          "acc": 0.6794871794871795
+        },
+        {
+          "bin": 0.8,
+          "n": 96,
+          "acc": 0.78125
+        },
+        {
+          "bin": 0.9,
+          "n": 1159,
+          "acc": 0.9775668679896462
+        }
+      ]
+    },
+    "copallin_rice_test": {
+      "n": 790,
+      "crop_acc": 1.0,
+      "crop_mismatch_rate": 0.0,
+      "gated_top1": 0.9544303797468354,
+      "gated_top3": 1.0,
+      "false_rejection_rate": 0.006329113924050633,
+      "coverage": 0.9936708860759493,
+      "accepted_top1": 0.9554140127388535,
+      "per_class": {
+        "Rice__Brown_Spot": {
+          "n": 290,
+          "acc": 0.8896551724137931,
+          "false_rejection": 0.0
+        },
+        "Rice__Healthy": {
+          "n": 201,
+          "acc": 1.0,
+          "false_rejection": 0.0
+        },
+        "Rice__Rice_Blast": {
+          "n": 299,
+          "acc": 0.9866220735785953,
+          "false_rejection": 0.016722408026755852
+        }
+      },
+      "calibration_joint": [
+        {
+          "bin": 0.0,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.1,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.2,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.3,
+          "n": 0,
+          "acc": null
+        },
+        {
+          "bin": 0.4,
+          "n": 1,
+          "acc": 0.0
+        },
+        {
+          "bin": 0.5,
+          "n": 16,
+          "acc": 0.6875
+        },
+        {
+          "bin": 0.6,
+          "n": 16,
+          "acc": 0.3125
+        },
+        {
+          "bin": 0.7,
+          "n": 26,
+          "acc": 0.8076923076923077
+        },
+        {
+          "bin": 0.8,
+          "n": 32,
+          "acc": 0.8125
+        },
+        {
+          "bin": 0.9,
+          "n": 699,
+          "acc": 0.9885550786838341
+        }
+      ]
+    }
+  },
+  "tflite": {
+    "bytes": 16800336,
+    "latency_ms_cpu_colab": 29.173826773961384,
+    "agree600_real_images": {
+      "gate": 1.0,
+      "crop": 1.0,
+      "rice": 1.0,
+      "tomato": 1.0
+    },
+    "output_mapping": {
+      "gate": "StatefulPartitionedCall_1:1",
+      "crop": "StatefulPartitionedCall_1:0",
+      "rice": "StatefulPartitionedCall_1:2",
+      "tomato": "StatefulPartitionedCall_1:3"
+    }
+  },
+  "api_smoke": {
+    "health_status": 200,
+    "health": {
+      "status": "ok",
+      "model": "v3_0_hier_unknown_rejection_rice_tomato_2026-12-24_v1",
+      "version": "v3.0",
+      "gate_classes": [
+        "known",
+        "unknown"
+      ],
+      "crop_classes": [
+        "Rice",
+        "Tomato",
+        "Unknown"
+      ],
+      "threshold": 0.04690677491779687,
+      "preprocessing": "RGB 224x224 float32 0-255, no /255"
+    },
+    "known_rice_predict": {
+      "status": 200,
+      "json": {
+        "crop": "Rice",
+        "crop_confidence": 0.9997379183769226,
+        "disease": "Rice__Brown_Spot",
+        "confidence": 0.8208441734313965,
+        "top3": [
+          {
+            "disease": "Rice__Brown_Spot",
+            "confidence": 0.8208441734313965
+          },
+          {
+            "disease": "Rice__Rice_Blast",
+            "confidence": 0.1777031421661377
+          },
+          {
+            "disease": "Rice__Healthy",
+            "confidence": 0.0014527507591992617
+          }
+        ],
+        "gate_unknown_prob": 2.1935166183428834e-10,
+        "threshold": 0.04690677491779687,
+        "rejected": false,
+        "message": "Accepted as supported Rice/Tomato leaf.",
+        "disclaimer": "AI-assisted leaf image screening only; not a definitive diagnosis. Confirm with a qualified agronomist/plant pathologist before treatment."
+      }
+    },
+    "known_tomato_predict": {
+      "status": 200,
+      "json": {
+        "crop": "Tomato",
+        "crop_confidence": 0.9998201727867126,
+        "disease": "Tomato__Healthy",
+        "confidence": 0.9999051094055176,
+        "top3": [
+          {
+            "disease": "Tomato__Healthy",
+            "confidence": 0.9999051094055176
+          },
+          {
+            "disease": "Tomato__Septoria_Leaf_Spot",
+            "confidence": 9.484025213168934e-05
+          },
+          {
+            "disease": "Tomato__Verticillium_Wilt",
+            "confidence": 8.864006417752535e-09
+          }
+        ],
+        "gate_unknown_prob": 1.363614095466583e-15,
+        "threshold": 0.04690677491779687,
+        "rejected": false,
+        "message": "Accepted as supported Rice/Tomato leaf.",
+        "disclaimer": "AI-assisted leaf image screening only; not a definitive diagnosis. Confirm with a qualified agronomist/plant pathologist before treatment."
+      }
+    },
+    "unknown_predict": {
+      "status": 200,
+      "json": {
+        "crop": "Tomato",
+        "crop_confidence": 0.8416165709495544,
+        "disease": null,
+        "confidence": null,
+        "top3": [
+          {
+            "disease": "Tomato__Healthy",
+            "confidence": 0.42979535460472107
+          },
+          {
+            "disease": "Tomato__Verticillium_Wilt",
+            "confidence": 0.4082639813423157
+          },
+          {
+            "disease": "Tomato__Septoria_Leaf_Spot",
+            "confidence": 0.16194063425064087
+          }
+        ],
+        "gate_unknown_prob": 1.0,
+        "threshold": 0.04690677491779687,
+        "rejected": true,
+        "message": "Unsupported/non-leaf/unknown image; please upload a clear Rice or Tomato leaf photo.",
+        "disclaimer": "AI-assisted leaf image screening only; not a definitive diagnosis. Confirm with a qualified agronomist/plant pathologist before treatment."
+      }
+    },
+    "invalid_predict": {
+      "status": 400
+    }
+  },
+  "deletions_temporary_staging_only": [],
+  "locked_reserves_training_use": false,
+  "external94_use": false,
+  "production_ready": false,
+  "website_usable": true,
+  "caveats": [
+    "COCO non-leaf BY/BY-SA/no-known-copyright/US-gov only; NC/ND excluded",
+    "Wikimedia 220 excluded: provenance File: titles failed re-download",
+    "v2.9 unknown test resolved 762/1043 final only",
+    "CPU Colab latency, not target device",
+    "not production-ready without broader field/device validation"
+  ]
+}

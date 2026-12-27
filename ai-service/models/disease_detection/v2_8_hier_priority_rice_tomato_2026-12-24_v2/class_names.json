@@ -1,0 +1,21 @@
+{
+  "crop": [
+    "Rice",
+    "Tomato"
+  ],
+  "rice": [
+    "Rice__Brown_Spot",
+    "Rice__Healthy",
+    "Rice__Rice_Blast"
+  ],
+  "tomato": [
+    "Tomato__Healthy",
+    "Tomato__Septoria_Leaf_Spot",
+    "Tomato__Verticillium_Wilt"
+  ],
+  "tflite_output_mapping": {
+    "crop": "StatefulPartitionedCall_1:0",
+    "rice": "StatefulPartitionedCall_1:1",
+    "tomato": "StatefulPartitionedCall_1:2"
+  }
+}

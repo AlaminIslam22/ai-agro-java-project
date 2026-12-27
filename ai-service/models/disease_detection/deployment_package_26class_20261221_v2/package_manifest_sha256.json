@@ -1,0 +1,50 @@
+{
+  "model.keras": {
+    "bytes": 17170890,
+    "sha256": "e78e54aca7f58dde3de0a64756476a30cde26c509cfccb6c9b6a099c680fa525"
+  },
+  "class_mapping.json": {
+    "bytes": 789,
+    "sha256": "32f562d1f6cc7633af179c201589247eec7719bbdb1dd70422c1cc3e4b860564"
+  },
+  "class_names.json": {
+    "bytes": 643,
+    "sha256": "52763669ba49a5fd659d1e8605e439dba02b03e9e9b66dd7856a7a6df03522e0"
+  },
+  "preprocessing.json": {
+    "bytes": 114,
+    "sha256": "ee6758ea6280600625c5c5821f83f96753e61e556fbe7efdd1ede65592b9caf3"
+  },
+  "model_float32.tflite": {
+    "bytes": 16203600,
+    "sha256": "c31aae06a7c9b4c3cab83e2a605eadc3520ea3f23ca361ba40b8672a322a04b9"
+  },
+  "model_dynamic_range.tflite": {
+    "bytes": 4615792,
+    "sha256": "f455df00c7890b2436e50ceb21b1a6527a4b5b9dcedcce75ce1a88db7c48b2fa"
+  },
+  "metadata.json": {
+    "bytes": 7897,
+    "sha256": "7c1d17d21dfdd702e66e9064ffbd091d726724d7a7db5dc74df630b9038efcf4"
+  },
+  "README.md": {
+    "bytes": 410,
+    "sha256": "990220505ad66150702e7638fb358bede908cc9e1f8f62dcb2ecaa7a9bbdee4b"
+  },
+  "app.py": {
+    "bytes": 1213,
+    "sha256": "dd1cc941fd32f50339c989ab4f1489550bb95f76c0eae552c1ae722f0d6d903b"
+  },
+  "requirements.txt": {
+    "bytes": 71,
+    "sha256": "c9b7c4f6bb59e0562f7b41bd6bfb021d21dab32f745e684104ac79be365d308e"
+  },
+  "render.yaml.example": {
+    "bytes": 245,
+    "sha256": "42914b27913385990b704f3919c7cffd4d95b3d45a6ab9584108000265dd5c04"
+  },
+  "README_WEBSITE_INTEGRATION.md": {
+    "bytes": 492,
+    "sha256": "2a9e8d14b443b5fc113eb3f52502156cb7c963a1e5e565ecb5ed7b728468ddf0"
+  }
+}

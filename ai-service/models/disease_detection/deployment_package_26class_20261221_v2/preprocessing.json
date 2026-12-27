@@ -1,0 +1,10 @@
+{
+  "input_shape": [
+    224,
+    224,
+    3
+  ],
+  "color": "RGB",
+  "range": "0-255",
+  "divide_by_255": false
+}

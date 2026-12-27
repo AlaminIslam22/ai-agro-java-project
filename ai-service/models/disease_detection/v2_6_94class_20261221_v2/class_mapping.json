@@ -1,0 +1,472 @@
+{
+  "0": {
+    "class": "Jute__Cercospora_Leaf_Spot",
+    "crop": "Jute",
+    "label": "Cercospora_Leaf_Spot"
+  },
+  "1": {
+    "class": "Jute__Golden_Mosaic",
+    "crop": "Jute",
+    "label": "Golden_Mosaic"
+  },
+  "2": {
+    "class": "Jute__Healthy_Leaf",
+    "crop": "Jute",
+    "label": "Healthy_Leaf"
+  },
+  "3": {
+    "class": "Mango__Anthracnose",
+    "crop": "Mango",
+    "label": "Anthracnose"
+  },
+  "4": {
+    "class": "Mango__Bacterial Canker",
+    "crop": "Mango",
+    "label": "Bacterial Canker"
+  },
+  "5": {
+    "class": "Mango__Cutting Weevil",
+    "crop": "Mango",
+    "label": "Cutting Weevil"
+  },
+  "6": {
+    "class": "Mango__Die Back",
+    "crop": "Mango",
+    "label": "Die Back"
+  },
+  "7": {
+    "class": "Mango__Gall Midge",
+    "crop": "Mango",
+    "label": "Gall Midge"
+  },
+  "8": {
+    "class": "Mango__Healthy",
+    "crop": "Mango",
+    "label": "Healthy"
+  },
+  "9": {
+    "class": "Mango__Powdery Mildew",
+    "crop": "Mango",
+    "label": "Powdery Mildew"
+  },
+  "10": {
+    "class": "Mango__Sooty Mould",
+    "crop": "Mango",
+    "label": "Sooty Mould"
+  },
+  "11": {
+    "class": "Rice__Blast",
+    "crop": "Rice",
+    "label": "Blast"
+  },
+  "12": {
+    "class": "Rice__Brown_spot",
+    "crop": "Rice",
+    "label": "Brown_spot"
+  },
+  "13": {
+    "class": "Rice__Healthy",
+    "crop": "Rice",
+    "label": "Healthy"
+  },
+  "14": {
+    "class": "Rice__Leaf_smut",
+    "crop": "Rice",
+    "label": "Leaf_smut"
+  },
+  "15": {
+    "class": "Rice__Rice_Tungro",
+    "crop": "Rice",
+    "label": "Rice_Tungro"
+  },
+  "16": {
+    "class": "Rice__Sheath_blight",
+    "crop": "Rice",
+    "label": "Sheath_blight"
+  },
+  "17": {
+    "class": "Tomato__Bacterial_Spot",
+    "crop": "Tomato",
+    "label": "Bacterial_Spot"
+  },
+  "18": {
+    "class": "Tomato__Blight_Leaf",
+    "crop": "Tomato",
+    "label": "Blight_Leaf"
+  },
+  "19": {
+    "class": "Tomato__Fusarium_Wilt",
+    "crop": "Tomato",
+    "label": "Fusarium_Wilt"
+  },
+  "20": {
+    "class": "Tomato__Healthy",
+    "crop": "Tomato",
+    "label": "Healthy"
+  },
+  "21": {
+    "class": "Tomato__Leaf_Curl",
+    "crop": "Tomato",
+    "label": "Leaf_Curl"
+  },
+  "22": {
+    "class": "Tomato__Mosaic_Virus",
+    "crop": "Tomato",
+    "label": "Mosaic_Virus"
+  },
+  "23": {
+    "class": "Tomato__Septoria_Leaf_Spot",
+    "crop": "Tomato",
+    "label": "Septoria_Leaf_Spot"
+  },
+  "24": {
+    "class": "Tomato__Shot_Hole_Disease",
+    "crop": "Tomato",
+    "label": "Shot_Hole_Disease"
+  },
+  "25": {
+    "class": "Tomato__Yellow_Leaf",
+    "crop": "Tomato",
+    "label": "Yellow_Leaf"
+  },
+  "26": {
+    "class": "Beans__Bean_Blight",
+    "crop": "Beans",
+    "label": "Bean_Blight"
+  },
+  "27": {
+    "class": "Beans__Bean_Fresh_Leaf",
+    "crop": "Beans",
+    "label": "Bean_Fresh_Leaf"
+  },
+  "28": {
+    "class": "Beans__Bean_Mosaic_Virus",
+    "crop": "Beans",
+    "label": "Bean_Mosaic_Virus"
+  },
+  "29": {
+    "class": "Beans__Bean_Rust",
+    "crop": "Beans",
+    "label": "Bean_Rust"
+  },
+  "30": {
+    "class": "Beans__Cowpea_Bacterial_wilt",
+    "crop": "Beans",
+    "label": "Cowpea_Bacterial_wilt"
+  },
+  "31": {
+    "class": "Beans__Cowpea_Fresh_Leaf",
+    "crop": "Beans",
+    "label": "Cowpea_Fresh_Leaf"
+  },
+  "32": {
+    "class": "Beans__Cowpea_Mosaic_virus",
+    "crop": "Beans",
+    "label": "Cowpea_Mosaic_virus"
+  },
+  "33": {
+    "class": "Beans__Cowpea_Septoria_leaf_spot",
+    "crop": "Beans",
+    "label": "Cowpea_Septoria_leaf_spot"
+  },
+  "34": {
+    "class": "Chilli__Bacterial_Spot",
+    "crop": "Chilli",
+    "label": "Bacterial_Spot"
+  },
+  "35": {
+    "class": "Chilli__Cercospora_Leaf_Spot",
+    "crop": "Chilli",
+    "label": "Cercospora_Leaf_Spot"
+  },
+  "36": {
+    "class": "Chilli__Curl_Virus",
+    "crop": "Chilli",
+    "label": "Curl_Virus"
+  },
+  "37": {
+    "class": "Chilli__Healthy_Leaf",
+    "crop": "Chilli",
+    "label": "Healthy_Leaf"
+  },
+  "38": {
+    "class": "Chilli__Nutrition_Deficiency",
+    "crop": "Chilli",
+    "label": "Nutrition_Deficiency"
+  },
+  "39": {
+    "class": "Chilli__Powdery_Mildew",
+    "crop": "Chilli",
+    "label": "Powdery_Mildew"
+  },
+  "40": {
+    "class": "Eggplant__Insect_pest_disease",
+    "crop": "Eggplant",
+    "label": "Insect_pest_disease"
+  },
+  "41": {
+    "class": "Eggplant__Leaf_spot_Disease",
+    "crop": "Eggplant",
+    "label": "Leaf_spot_Disease"
+  },
+  "42": {
+    "class": "Eggplant__Mosaic_virus_Disease",
+    "crop": "Eggplant",
+    "label": "Mosaic_virus_Disease"
+  },
+  "43": {
+    "class": "Eggplant__healthy_leaf",
+    "crop": "Eggplant",
+    "label": "healthy_leaf"
+  },
+  "44": {
+    "class": "Eggplant__wilt_Disease",
+    "crop": "Eggplant",
+    "label": "wilt_Disease"
+  },
+  "45": {
+    "class": "Papaya__Anthracnose",
+    "crop": "Papaya",
+    "label": "Anthracnose"
+  },
+  "46": {
+    "class": "Papaya__BacterialSpot",
+    "crop": "Papaya",
+    "label": "BacterialSpot"
+  },
+  "47": {
+    "class": "Papaya__Curl",
+    "crop": "Papaya",
+    "label": "Curl"
+  },
+  "48": {
+    "class": "Papaya__Healthy",
+    "crop": "Papaya",
+    "label": "Healthy"
+  },
+  "49": {
+    "class": "Papaya__Mealybug",
+    "crop": "Papaya",
+    "label": "Mealybug"
+  },
+  "50": {
+    "class": "Papaya__Mite_disease",
+    "crop": "Papaya",
+    "label": "Mite_disease"
+  },
+  "51": {
+    "class": "Papaya__Mosaic",
+    "crop": "Papaya",
+    "label": "Mosaic"
+  },
+  "52": {
+    "class": "Papaya__Ringspot",
+    "crop": "Papaya",
+    "label": "Ringspot"
+  },
+  "53": {
+    "class": "Guava__Anthracnose",
+    "crop": "Guava",
+    "label": "Anthracnose"
+  },
+  "54": {
+    "class": "Guava__Dried",
+    "crop": "Guava",
+    "label": "Dried"
+  },
+  "55": {
+    "class": "Guava__Healthy",
+    "crop": "Guava",
+    "label": "Healthy"
+  },
+  "56": {
+    "class": "Guava__Insect_Infestation",
+    "crop": "Guava",
+    "label": "Insect_Infestation"
+  },
+  "57": {
+    "class": "Guava__Senescence",
+    "crop": "Guava",
+    "label": "Senescence"
+  },
+  "58": {
+    "class": "Guava__Sooty_Mould",
+    "crop": "Guava",
+    "label": "Sooty_Mould"
+  },
+  "59": {
+    "class": "Jackfruit__Blight",
+    "crop": "Jackfruit",
+    "label": "Blight"
+  },
+  "60": {
+    "class": "Jackfruit__Dried",
+    "crop": "Jackfruit",
+    "label": "Dried"
+  },
+  "61": {
+    "class": "Jackfruit__Fungal_Spot",
+    "crop": "Jackfruit",
+    "label": "Fungal_Spot"
+  },
+  "62": {
+    "class": "Jackfruit__Healthy",
+    "crop": "Jackfruit",
+    "label": "Healthy"
+  },
+  "63": {
+    "class": "Jackfruit__Leaf_Miner",
+    "crop": "Jackfruit",
+    "label": "Leaf_Miner"
+  },
+  "64": {
+    "class": "Jackfruit__Pest_Damage",
+    "crop": "Jackfruit",
+    "label": "Pest_Damage"
+  },
+  "65": {
+    "class": "Cabbage__Altenaria_spot",
+    "crop": "Cabbage",
+    "label": "Altenaria_spot"
+  },
+  "66": {
+    "class": "Cabbage__Alternaria_rot",
+    "crop": "Cabbage",
+    "label": "Alternaria_rot"
+  },
+  "67": {
+    "class": "Cabbage__Alternaria_spot",
+    "crop": "Cabbage",
+    "label": "Alternaria_spot"
+  },
+  "68": {
+    "class": "Cabbage__Black_rot",
+    "crop": "Cabbage",
+    "label": "Black_rot"
+  },
+  "69": {
+    "class": "Cabbage__Healthy",
+    "crop": "Cabbage",
+    "label": "Healthy"
+  },
+  "70": {
+    "class": "Cabbage__downy_mildew_cropped_augmented_extracted",
+    "crop": "Cabbage",
+    "label": "downy_mildew_cropped_augmented_extracted"
+  },
+  "71": {
+    "class": "Cabbage__downy_mildew_flipped_augmented_extracted",
+    "crop": "Cabbage",
+    "label": "downy_mildew_flipped_augmented_extracted"
+  },
+  "72": {
+    "class": "Cabbage__downy_mildew_rotated_augmented_extracted",
+    "crop": "Cabbage",
+    "label": "downy_mildew_rotated_augmented_extracted"
+  },
+  "73": {
+    "class": "Okra__Fruit_Rot",
+    "crop": "Okra",
+    "label": "Fruit_Rot"
+  },
+  "74": {
+    "class": "Okra__Healthy_Leaf",
+    "crop": "Okra",
+    "label": "Healthy_Leaf"
+  },
+  "75": {
+    "class": "Okra__Insects_Eaten_Leaf",
+    "crop": "Okra",
+    "label": "Insects_Eaten_Leaf"
+  },
+  "76": {
+    "class": "Okra__Leaf_Curl",
+    "crop": "Okra",
+    "label": "Leaf_Curl"
+  },
+  "77": {
+    "class": "Okra__Leaf_Spot",
+    "crop": "Okra",
+    "label": "Leaf_Spot"
+  },
+  "78": {
+    "class": "Okra__Yellow_Vein_Mosaic_Virus",
+    "crop": "Okra",
+    "label": "Yellow_Vein_Mosaic_Virus"
+  },
+  "79": {
+    "class": "Maize__Fall_Armyworm",
+    "crop": "Maize",
+    "label": "Fall_Armyworm"
+  },
+  "80": {
+    "class": "Maize__Gray_Spot",
+    "crop": "Maize",
+    "label": "Gray_Spot"
+  },
+  "81": {
+    "class": "Maize__Healthy",
+    "crop": "Maize",
+    "label": "Healthy"
+  },
+  "82": {
+    "class": "Maize__Leaf_Blight",
+    "crop": "Maize",
+    "label": "Leaf_Blight"
+  },
+  "83": {
+    "class": "Cassava__CB_Cassava_Blight",
+    "crop": "Cassava",
+    "label": "CB_Cassava_Blight"
+  },
+  "84": {
+    "class": "Cassava__CM_Cassava_Mosaic",
+    "crop": "Cassava",
+    "label": "CM_Cassava_Mosaic"
+  },
+  "85": {
+    "class": "Cassava__Healthy_leaf",
+    "crop": "Cassava",
+    "label": "Healthy_leaf"
+  },
+  "86": {
+    "class": "Cauliflower__Bacterial_Spot_Rot",
+    "crop": "Cauliflower",
+    "label": "Bacterial_Spot_Rot"
+  },
+  "87": {
+    "class": "Cauliflower__Black_Rot",
+    "crop": "Cauliflower",
+    "label": "Black_Rot"
+  },
+  "88": {
+    "class": "Cauliflower__Downy_Mildew",
+    "crop": "Cauliflower",
+    "label": "Downy_Mildew"
+  },
+  "89": {
+    "class": "Cauliflower__Healthy_Fruit",
+    "crop": "Cauliflower",
+    "label": "Healthy_Fruit"
+  },
+  "90": {
+    "class": "Banana__cordana",
+    "crop": "Banana",
+    "label": "cordana"
+  },
+  "91": {
+    "class": "Banana__fresh",
+    "crop": "Banana",
+    "label": "fresh"
+  },
+  "92": {
+    "class": "Banana__pestalotiopsis",
+    "crop": "Banana",
+    "label": "pestalotiopsis"
+  },
+  "93": {
+    "class": "Banana__sigatoka",
+    "crop": "Banana",
+    "label": "sigatoka"
+  }
+}

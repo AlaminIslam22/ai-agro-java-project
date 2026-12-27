@@ -1,0 +1,11 @@
+{
+  "input_shape": [
+    224,
+    224,
+    3
+  ],
+  "color": "RGB",
+  "resize": "direct resize to 224x224 for curated val/test; field use center crop recommended",
+  "dtype": "float32",
+  "range": "0-255, do not divide by 255"
+}

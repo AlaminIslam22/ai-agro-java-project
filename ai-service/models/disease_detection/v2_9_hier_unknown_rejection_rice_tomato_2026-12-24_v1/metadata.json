@@ -1,0 +1,590 @@
+{
+  "model": "v2_9_hier_unknown_rejection_rice_tomato_2026-12-24_v1",
+  "account": "suyabamin02@gmail.com",
+  "runtime": "Tesla T4",
+  "base_model": "models/v2_8_hier_priority_rice_tomato_2026-12-24_v2",
+  "selected_design": "a_separate_gate",
+  "threshold": 0.7163533151149742,
+  "design_comparison_validation": {
+    "validation": {
+      "crop_acc_known": 1.0,
+      "gated_top1_known": 0.9586296056884293,
+      "gated_top3_known": 1.0,
+      "unknown_rej_gate_0.5": 0.9942473633748802,
+      "false_rej_gate_0.5": 0.005817711700064641,
+      "unknown_rej_cropunknown_0.5": 0.9942473633748802,
+      "false_rej_cropunknown_0.5": 0.004524886877828055
+    },
+    "designs": {
+      "a_separate_gate": {
+        "threshold": 0.7163533151149742,
+        "unknown_rejection_rate": 0.9923298178331735,
+        "false_rejection_rate_known": 0.002585649644473174,
+        "objective": 0.9871585185442272,
+        "coverage_known": 0.9974143503555268
+      },
+      "b_crop_unknown_class": {
+        "threshold": 0.19467411450815925,
+        "unknown_rejection_rate": 0.9990412272291467,
+        "false_rejection_rate_known": 0.006464124111182934,
+        "objective": 0.9861129790067809,
+        "coverage_known": 0.9935358758888171
+      },
+      "c_energy_crop_known_logits": {
+        "threshold": -6.765276159373192,
+        "unknown_rejection_rate": 0.9961649089165868,
+        "false_rejection_rate_known": 0.008403361344537815,
+        "objective": 0.9793581862275111,
+        "coverage_known": 0.9915966386554622
+      },
+      "c2_mahalanobis_diag_features": {
+        "threshold": 1.5340371483744994,
+        "unknown_rejection_rate": 0.8120805369127517,
+        "false_rejection_rate_known": 0.03296703296703297,
+        "objective": 0.7461464709786858,
+        "coverage_known": 0.967032967032967
+      }
+    },
+    "selected": "a_separate_gate",
+    "best_epoch": 13,
+    "history": [
+      {
+        "stage": "A",
+        "epoch_global": 1,
+        "epoch_stage": 1,
+        "train_loss": 0.907070517539978,
+        "val": {
+          "crop_acc_known": 0.9987071751777634,
+          "gated_top1_known": 0.9534583063994829,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9232981783317353,
+          "false_rej_gate_0.5": 0.0491273432449903,
+          "unknown_rej_cropunknown_0.5": 0.9089165867689357,
+          "false_rej_cropunknown_0.5": 0.04266321913380737
+        },
+        "score": 1.3905437239428555
+      },
+      {
+        "stage": "A",
+        "epoch_global": 2,
+        "epoch_stage": 2,
+        "train_loss": 0.43747544288635254,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9469941822882999,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9482262703739214,
+          "false_rej_gate_0.5": 0.03878474466709761,
+          "unknown_rej_cropunknown_0.5": 0.950143815915628,
+          "false_rej_cropunknown_0.5": 0.03361344537815126
+        },
+        "score": 1.401714945141712
+      },
+      {
+        "stage": "A",
+        "epoch_global": 3,
+        "epoch_stage": 3,
+        "train_loss": 0.366682231426239,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9515190691661279,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9568552253116012,
+          "false_rej_gate_0.5": 0.030381383322559793,
+          "unknown_rej_cropunknown_0.5": 0.9664429530201343,
+          "false_rej_cropunknown_0.5": 0.03167420814479638
+        },
+        "score": 1.4147559901606486
+      },
+      {
+        "stage": "B",
+        "epoch_global": 4,
+        "epoch_stage": 1,
+        "train_loss": 0.24099977314472198,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9256625727213963,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9856184084372004,
+          "false_rej_gate_0.5": 0.009696186166774402,
+          "unknown_rej_cropunknown_0.5": 0.9913710450623202,
+          "false_rej_cropunknown_0.5": 0.011635423400129283
+        },
+        "score": 1.4136236838566094
+      },
+      {
+        "stage": "B",
+        "epoch_global": 5,
+        "epoch_stage": 2,
+        "train_loss": 0.17146168649196625,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9463477698771816,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9837008628954937,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9904122722914669,
+          "false_rej_cropunknown_0.5": 0.006464124111182934
+        },
+        "score": 1.4352893454748963
+      },
+      {
+        "stage": "B",
+        "epoch_global": 6,
+        "epoch_stage": 3,
+        "train_loss": 0.13486841320991516,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9560439560439561,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9894534995206136,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9932885906040269,
+          "false_rej_cropunknown_0.5": 0.003232062055591467
+        },
+        "score": 1.4478618499542306
+      },
+      {
+        "stage": "B",
+        "epoch_global": 7,
+        "epoch_stage": 4,
+        "train_loss": 0.11572354286909103,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9489334195216548,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9932885906040269,
+          "false_rej_gate_0.5": 0.007110536522301228,
+          "unknown_rej_cropunknown_0.5": 0.9932885906040269,
+          "false_rej_cropunknown_0.5": 0.003878474466709761
+        },
+        "score": 1.4420224465625175
+      },
+      {
+        "stage": "B",
+        "epoch_global": 8,
+        "epoch_stage": 5,
+        "train_loss": 0.10053396224975586,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.957983193277311,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9923298178331735,
+          "false_rej_gate_0.5": 0.005171299288946348,
+          "unknown_rej_cropunknown_0.5": 0.9913710450623202,
+          "false_rej_cropunknown_0.5": 0.003232062055591467
+        },
+        "score": 1.4515624525494246
+      },
+      {
+        "stage": "B",
+        "epoch_global": 9,
+        "epoch_stage": 6,
+        "train_loss": 0.09325768798589706,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.957983193277311,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9942473633748802,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9932885906040269,
+          "false_rej_cropunknown_0.5": 0.003878474466709761
+        },
+        "score": 1.4521980191147188
+      },
+      {
+        "stage": "B",
+        "epoch_global": 10,
+        "epoch_stage": 7,
+        "train_loss": 0.08301974087953568,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9547511312217195,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9942473633748802,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9942473633748802,
+          "false_rej_cropunknown_0.5": 0.004524886877828055
+        },
+        "score": 1.4489659570591273
+      },
+      {
+        "stage": "B",
+        "epoch_global": 11,
+        "epoch_stage": 8,
+        "train_loss": 0.08150158077478409,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.957983193277311,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9942473633748802,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9942473633748802,
+          "false_rej_cropunknown_0.5": 0.004524886877828055
+        },
+        "score": 1.4521980191147188
+      },
+      {
+        "stage": "B",
+        "epoch_global": 12,
+        "epoch_stage": 9,
+        "train_loss": 0.07723337411880493,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9573367808661927,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9942473633748802,
+          "false_rej_gate_0.5": 0.005171299288946348,
+          "unknown_rej_cropunknown_0.5": 0.9942473633748802,
+          "false_rej_cropunknown_0.5": 0.003878474466709761
+        },
+        "score": 1.4518748129091597
+      },
+      {
+        "stage": "B",
+        "epoch_global": 13,
+        "epoch_stage": 10,
+        "train_loss": 0.07764169573783875,
+        "val": {
+          "crop_acc_known": 1.0,
+          "gated_top1_known": 0.9586296056884293,
+          "gated_top3_known": 1.0,
+          "unknown_rej_gate_0.5": 0.9942473633748802,
+          "false_rej_gate_0.5": 0.005817711700064641,
+          "unknown_rej_cropunknown_0.5": 0.9942473633748802,
+          "false_rej_cropunknown_0.5": 0.004524886877828055
+        },
+        "score": 1.452844431525837
+      }
+    ],
+    "tomato_classes": [
+      "Tomato__Healthy",
+      "Tomato__Septoria_Leaf_Spot",
+      "Tomato__Verticillium_Wilt"
+    ],
+    "rice_classes": [
+      "Rice__Brown_Spot",
+      "Rice__Healthy",
+      "Rice__Rice_Blast"
+    ]
+  },
+  "unknown_test": {
+    "n": 1043,
+    "unknown_rejection_rate": 0.9702780441035475,
+    "per_category": {
+      "chilli_leaf": {
+        "n": 250,
+        "rejection_rate": 0.96
+      },
+      "fruit": {
+        "n": 127,
+        "rejection_rate": 0.952755905511811
+      },
+      "nonleaf_food": {
+        "n": 7,
+        "rejection_rate": 1.0
+      },
+      "nonleaf_hand": {
+        "n": 5,
+        "rejection_rate": 0.6
+      },
+      "nonleaf_object": {
+        "n": 7,
+        "rejection_rate": 0.8571428571428571
+      },
+      "nonleaf_soil": {
+        "n": 6,
+        "rejection_rate": 1.0
+      },
+      "nonleaf_vehicle": {
+        "n": 6,
+        "rejection_rate": 1.0
+      },
+      "tricrop_mixed": {
+        "n": 250,
+        "rejection_rate": 0.964
+      },
+      "unsupported_jute": {
+        "n": 135,
+        "rejection_rate": 0.9777777777777777
+      },
+      "unsupported_mango": {
+        "n": 250,
+        "rejection_rate": 1.0
+      }
+    },
+    "mean_gate_unknown_prob": 0.9733297824859619,
+    "blurry_distant_unknown_rejection_rate": 0.7785234899328859
+  },
+  "tricrop_locked_reserve": {
+    "n": 1454,
+    "crop_acc": 1.0,
+    "crop_mismatch_rate": 0.0,
+    "gated_top1": 0.9277854195323246,
+    "gated_top3": 1.0,
+    "false_rejection_rate": 0.004814305364511692,
+    "coverage": 0.9951856946354883,
+    "accepted_gated_top1": 0.9288182446440912,
+    "per_class": {
+      "Tomato__Healthy": {
+        "n": 537,
+        "acc": 0.9925512104283054,
+        "false_rejection": 0.0037243947858473
+      },
+      "Tomato__Septoria_Leaf_Spot": {
+        "n": 647,
+        "acc": 0.9119010819165378,
+        "false_rejection": 0.0077279752704791345
+      },
+      "Tomato__Verticillium_Wilt": {
+        "n": 270,
+        "acc": 0.837037037037037,
+        "false_rejection": 0.0
+      }
+    },
+    "calibration_joint": [
+      {
+        "bin": 0.0,
+        "n": 4,
+        "acc": 0.5,
+        "mean_joint": 0.00412019481882453
+      },
+      {
+        "bin": 0.1,
+        "n": 2,
+        "acc": 1.0,
+        "mean_joint": 0.16002808511257172
+      },
+      {
+        "bin": 0.2,
+        "n": 3,
+        "acc": 1.0,
+        "mean_joint": 0.24007408320903778
+      },
+      {
+        "bin": 0.3,
+        "n": 1,
+        "acc": 1.0,
+        "mean_joint": 0.3846563994884491
+      },
+      {
+        "bin": 0.4,
+        "n": 2,
+        "acc": 0.5,
+        "mean_joint": 0.496723473072052
+      },
+      {
+        "bin": 0.5,
+        "n": 40,
+        "acc": 0.5,
+        "mean_joint": 0.5493634939193726
+      },
+      {
+        "bin": 0.6,
+        "n": 42,
+        "acc": 0.5238095238095238,
+        "mean_joint": 0.6472131609916687
+      },
+      {
+        "bin": 0.7,
+        "n": 47,
+        "acc": 0.723404255319149,
+        "mean_joint": 0.7583336234092712
+      },
+      {
+        "bin": 0.8,
+        "n": 75,
+        "acc": 0.72,
+        "mean_joint": 0.8569770455360413
+      },
+      {
+        "bin": 0.9,
+        "n": 1215,
+        "acc": 0.9769547325102881,
+        "mean_joint": 0.9910600185394287
+      }
+    ]
+  },
+  "copallin_rice_test": {
+    "n": 847,
+    "crop_acc": 1.0,
+    "crop_mismatch_rate": 0.0,
+    "gated_top1": 0.9693034238488784,
+    "gated_top3": 1.0,
+    "false_rejection_rate": 0.0,
+    "coverage": 1.0,
+    "accepted_gated_top1": 0.9693034238488784,
+    "per_class": {
+      "Rice__Brown_Spot": {
+        "n": 290,
+        "acc": 0.9137931034482759,
+        "false_rejection": 0.0
+      },
+      "Rice__Healthy": {
+        "n": 201,
+        "acc": 1.0,
+        "false_rejection": 0.0
+      },
+      "Rice__Rice_Blast": {
+        "n": 356,
+        "acc": 0.9971910112359551,
+        "false_rejection": 0.0
+      }
+    },
+    "calibration_joint": [
+      {
+        "bin": 0.0,
+        "n": 0,
+        "acc": null,
+        "mean_joint": null
+      },
+      {
+        "bin": 0.1,
+        "n": 0,
+        "acc": null,
+        "mean_joint": null
+      },
+      {
+        "bin": 0.2,
+        "n": 0,
+        "acc": null,
+        "mean_joint": null
+      },
+      {
+        "bin": 0.3,
+        "n": 0,
+        "acc": null,
+        "mean_joint": null
+      },
+      {
+        "bin": 0.4,
+        "n": 0,
+        "acc": null,
+        "mean_joint": null
+      },
+      {
+        "bin": 0.5,
+        "n": 13,
+        "acc": 0.3076923076923077,
+        "mean_joint": 0.5708696842193604
+      },
+      {
+        "bin": 0.6,
+        "n": 6,
+        "acc": 0.6666666666666666,
+        "mean_joint": 0.6524437069892883
+      },
+      {
+        "bin": 0.7,
+        "n": 12,
+        "acc": 0.8333333333333334,
+        "mean_joint": 0.7442577481269836
+      },
+      {
+        "bin": 0.8,
+        "n": 24,
+        "acc": 0.8333333333333334,
+        "mean_joint": 0.8569192886352539
+      },
+      {
+        "bin": 0.9,
+        "n": 759,
+        "acc": 0.9881422924901185,
+        "mean_joint": 0.9944450855255127
+      }
+    ]
+  },
+  "tflite_bytes": 16140676,
+  "tflite_latency_ms": 22.654035091400146,
+  "tflite_agree600": {
+    "gate": 1.0,
+    "crop": 1.0,
+    "rice": 1.0,
+    "tomato": 1.0
+  },
+  "tflite_output_mapping": {
+    "gate": "StatefulPartitionedCall_1:1",
+    "crop": "StatefulPartitionedCall_1:0",
+    "rice": "StatefulPartitionedCall_1:2",
+    "tomato": "StatefulPartitionedCall_1:3"
+  },
+  "api_smoke": {
+    "health_status": 200,
+    "health": {
+      "status": "ok",
+      "model": "v2_9_hier_unknown_rejection_rice_tomato_2026-12-24_v1",
+      "gate_classes": [
+        "known",
+        "unknown"
+      ],
+      "crop_classes": [
+        "Rice",
+        "Tomato",
+        "Unknown"
+      ],
+      "rice_classes": [
+        "Rice__Brown_Spot",
+        "Rice__Healthy",
+        "Rice__Rice_Blast"
+      ],
+      "tomato_classes": [
+        "Tomato__Healthy",
+        "Tomato__Septoria_Leaf_Spot",
+        "Tomato__Verticillium_Wilt"
+      ],
+      "selected_design": "a_separate_gate",
+      "threshold": 0.7163533151149742,
+      "preprocessing": "RGB 224x224 float32 0-255 no /255"
+    },
+    "known_predict": [
+      200,
+      {
+        "crop": "Tomato",
+        "disease": "Tomato__Healthy",
+        "gate_unknown_prob": 0.0009940459858626127,
+        "crop_unknown_prob": 0.00314880209043622,
+        "rejection_score": 0.0009940459858626127,
+        "threshold": 0.7163533151149742,
+        "rejected": false
+      }
+    ],
+    "unknown_predict": [
+      200,
+      {
+        "crop": "Tomato",
+        "disease": "Tomato__Septoria_Leaf_Spot",
+        "gate_unknown_prob": 1.0,
+        "crop_unknown_prob": 1.0,
+        "rejection_score": 1.0,
+        "threshold": 0.7163533151149742,
+        "rejected": true
+      }
+    ],
+    "unknown_category": "fruit"
+  },
+  "preprocessing": "RGB direct resize 224x224 float32 0-255, no /255",
+  "output_order": {
+    "gate": [
+      "known",
+      "unknown"
+    ],
+    "crop": [
+      "Rice",
+      "Tomato",
+      "Unknown"
+    ],
+    "rice": [
+      "Rice__Brown_Spot",
+      "Rice__Healthy",
+      "Rice__Rice_Blast"
+    ],
+    "tomato": [
+      "Tomato__Healthy",
+      "Tomato__Septoria_Leaf_Spot",
+      "Tomato__Verticillium_Wilt"
+    ]
+  },
+  "locked_usage": "reserve/Copallin/unknown-test final reporting only",
+  "production_ready": false,
+  "production_note": "Not production-ready: unknown categories limited, nonleaf Wikimedia small, V2.6 Eggplant/Guava/Papaya unresolved, Cassava 0"
+}

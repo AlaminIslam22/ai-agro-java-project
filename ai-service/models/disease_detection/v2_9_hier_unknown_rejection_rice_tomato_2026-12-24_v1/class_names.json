@@ -1,0 +1,21 @@
+{
+  "gate": [
+    "known",
+    "unknown"
+  ],
+  "crop": [
+    "Rice",
+    "Tomato",
+    "Unknown"
+  ],
+  "rice": [
+    "Rice__Brown_Spot",
+    "Rice__Healthy",
+    "Rice__Rice_Blast"
+  ],
+  "tomato": [
+    "Tomato__Healthy",
+    "Tomato__Septoria_Leaf_Spot",
+    "Tomato__Verticillium_Wilt"
+  ]
+}
