@@ -528,7 +528,10 @@ export const FieldDetailsPage: React.FC = () => {
         farmId={activeFarm.farmId}
         fieldId={field.fieldId}
         initialProvisioning={provisioning}
-        canManage={user?.activeRoles?.includes('FARM_OWNER') ?? false}
+        canManage={
+          Boolean(user?.activeRoles?.includes('FARM_OWNER')) ||
+          Boolean(activeFarm && user?.uid && activeFarm.ownerUid === user.uid)
+        }
         onProvisioningDismiss={() => {
           setProvisioning(undefined);
           navigate(location.pathname, { replace: true, state: null });
