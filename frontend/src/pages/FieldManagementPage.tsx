@@ -161,7 +161,21 @@ export const FieldManagementPage: React.FC = () => {
             >
               <div>
                 <div className="flex items-start justify-between gap-2 mb-3">
-                  <span className="font-bold text-base text-on-surface">{f.name}</span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-base text-on-surface block truncate">{f.name}</span>
+                    <span
+                      className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+                        f.source === 'AUTOMATIC_IOT'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                          : 'bg-surface-container-high text-on-surface-variant'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[12px]">
+                        {f.source === 'AUTOMATIC_IOT' ? 'sensors' : 'eco'}
+                      </span>
+                      {f.source === 'AUTOMATIC_IOT' ? 'IoT Field' : 'Regular Field'}
+                    </span>
+                  </div>
                   <StatusBadge status={f.status} />
                 </div>
 
