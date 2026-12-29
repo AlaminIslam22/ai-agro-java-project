@@ -1,0 +1,66 @@
+{
+  "phase": "phase-02-tailwind-and-frontend",
+  "capturedAt": "2026-12-30T03:55:00+06:00",
+  "environment": "Windows / main (56caf28) / Vite 8.4.0 / Tailwind CSS 3.4.17",
+  "metrics": {
+    "js_bundle_size": {
+      "before": 1957.79,
+      "after": 1957.79,
+      "unit": "KB",
+      "measurement_method": "Recursive sum of dist/**/*.js",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Raw uncompressed size"
+    },
+    "css_bundle_size": {
+      "before": 7.38,
+      "after": 101.32,
+      "unit": "KB",
+      "measurement_method": "Recursive sum of dist/**/*.css (after includes pre-compiled Tailwind v3.4.17 CSS; 16.98 kB gzip for index CSS)",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Before excluded runtime JS-generated Tailwind CSS downloaded from cdn.tailwindcss.com"
+    },
+    "index_html_size": {
+      "before": 8.35,
+      "after": 3.01,
+      "unit": "kB",
+      "measurement_method": "Vite build output table",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "None"
+    },
+    "build_duration": {
+      "before": 1.24,
+      "after": 4.17,
+      "unit": "s",
+      "measurement_method": "Vite build completion log (after includes PostCSS/Tailwind compilation)",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Single cold run"
+    },
+    "module_count": {
+      "before": 255,
+      "after": 255,
+      "unit": "modules",
+      "measurement_method": "Vite build output",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "None"
+    },
+    "lcp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "inp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Chrome DevTools trace", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "cls": { "before": null, "after": null, "unit": "score", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "fcp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "tbt": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "initial_page_load": { "before": null, "after": null, "unit": "ms", "measurement_method": "Navigation Timing", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "route_transition": { "before": null, "after": null, "unit": "ms", "measurement_method": "User Timing", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "api_request_count": { "before": null, "after": null, "unit": "requests", "measurement_method": "Network tab", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "duplicate_request_count": { "before": null, "after": null, "unit": "requests", "measurement_method": "Network tab", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" }
+  }
+}

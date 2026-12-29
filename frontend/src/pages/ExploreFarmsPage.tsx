@@ -183,6 +183,7 @@ export const ExploreFarmsPage: React.FC = () => {
                     src={publicBannerUrl}
                     alt={`${farm.name} banner`}
                     loading="lazy"
+                    decoding="async"
                     onError={() =>
                       setFailedBannerIds((prev) => (prev[farm.farmId] ? prev : { ...prev, [farm.farmId]: true }))
                     }

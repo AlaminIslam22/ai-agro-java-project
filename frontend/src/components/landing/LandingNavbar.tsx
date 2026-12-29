@@ -5,6 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useScrolled } from '../../hooks/useScrollReveal';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 export interface NavSectionItem {
   id: string;
@@ -129,12 +130,16 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({ activeSection }) =
             <>
               <Link
                 to="/login"
+                onMouseEnter={() => prefetchRoute('/login')}
+                onFocus={() => prefetchRoute('/login')}
                 className="h-10 px-4 rounded-full border border-outline-variant/70 hover:border-primary/50 hover:bg-primary/5 text-on-surface font-bold text-xs transition-colors flex items-center justify-center no-underline"
               >
                 Login
               </Link>
               <Link
                 to="/register"
+                onMouseEnter={() => prefetchRoute('/register')}
+                onFocus={() => prefetchRoute('/register')}
                 className="h-10 px-5 rounded-full bg-primary hover:bg-secondary text-on-primary font-bold text-xs transition-colors shadow-sm hover:shadow-md active:scale-[0.98] flex items-center justify-center no-underline"
               >
                 Get Started

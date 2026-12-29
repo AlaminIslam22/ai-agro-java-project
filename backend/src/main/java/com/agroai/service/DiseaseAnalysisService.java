@@ -519,4 +519,192 @@ public class DiseaseAnalysisService {
                             : "Disease inference is temporarily unavailable because the AI service could not be reached.");
         }
     }
+
+    public Map<String, Object> listModels(String farmId, String fieldId, String uid) {
+        authorization.requireReadAccess(farmId, fieldId, uid);
+        try {
+            return aiClient.listDiseaseModels();
+        } catch (RuntimeException e) {
+            boolean authMissing = e instanceof IllegalStateException && e.getMessage() != null && e.getMessage().contains("not configured");
+            return Map.of(
+                    "models", List.of(),
+                    "default_mode", "AUTO_DUAL",
+                    "available_count", 0,
+                    "total_count", 0,
+                    "error_code", authMissing ? "AI_SERVICE_AUTH_NOT_CONFIGURED" : "AI_SERVICE_UNAVAILABLE",
+                    "message", authMissing
+                            ? "Disease models registry is unavailable because backend service authentication is not configured."
+                            : "Disease models registry is temporarily unavailable because the AI service could not be reached."
+            );
+        }
+    }
+
+    public Map<String, Object> submitHybrid(String farmId, String fieldId, String imageId, String uid,
+            String mode, String modelId, String selectedCrop) {
+        Field authorizedField = authorization.requireWriteAccess(farmId, fieldId, uid);
+        String canonicalFieldId = authorizedField != null && authorizedField.getFieldId() != null
+                ? authorizedField.getFieldId()
+                : fieldId;
+        String resolvedMode = (mode == null || mode.isBlank()) ? "AUTO_DUAL" : mode.trim().toUpperCase();
+        if (!"AUTO_DUAL".equals(resolvedMode) && !"MANUAL".equals(resolvedMode)) {
+            throw new IllegalArgumentException("Invalid prediction mode. Expected AUTO_DUAL or MANUAL.");
+        }
+        String resolvedCrop = (selectedCrop != null && !selectedCrop.isBlank())
+                ? selectedCrop.trim()
+                : (authorizedField != null && authorizedField.getCropType() != null ? authorizedField.getCropType().name() : null);
+
+        ImageStorage.StoredImage content = images.content(farmId, canonicalFieldId, imageId, uid);
+        String analysisId = "analysis_" + UUID.randomUUID();
+        Instant now = Instant.now();
+        try {
+            Map<String, Object> result = aiClient.inferDiseaseHybrid(
+                    content.content(), content.contentType(), resolvedMode, modelId, resolvedCrop);
+            Map<String, Object> envelope = new LinkedHashMap<>(result);
+            envelope.put("id", analysisId);
+            envelope.put("analysisId", analysisId);
+            envelope.put("analysisType", ANALYSIS_TYPE);
+            envelope.put("farmId", farmId);
+            envelope.put("fieldId", canonicalFieldId);
+            envelope.put("fieldName", authorizedField != null ? authorizedField.getName() : null);
+            envelope.put("imageId", imageId);
+            envelope.put("initiatedByUid", uid);
+            envelope.put("submittedBy", uid);
+            envelope.put("predictionMode", resolvedMode);
+            envelope.put("winner", null);
+            envelope.put("isMock", false);
+            envelope.put("createdAt", now.toString());
+            envelope.put("createdAtEpochMs", now.toEpochMilli());
+            envelope.put("completedAt", now.toString());
+
+            // Deterministic primary prediction selection (winner stays null because raw confidences are uncalibrated)
+            Object modelsObj = result.get("models");
+            Map<?, ?> primaryModel = null;
+            Map<?, ?> otherModel = null;
+            String primarySelectionStatus = null;
+            String primarySelectionPolicy = null;
+            String primarySelectionReason = null;
+            if ("MANUAL".equals(resolvedMode) && modelId != null && modelsObj instanceof Map<?, ?> modelsMap
+                    && modelsMap.get(modelId) instanceof Map<?, ?> chosen && "AVAILABLE".equals(chosen.get("status"))) {
+                primaryModel = chosen;
+                primarySelectionStatus = "MANUAL_SELECTED";
+                primarySelectionPolicy = "USER_MANUAL_SELECTION";
+                primarySelectionReason = "User explicitly selected " + chosen.get("display_name") + ".";
+            } else if ("AUTO_DUAL".equals(resolvedMode) && modelsObj instanceof Map<?, ?> modelsMap) {
+                List<Map<?, ?>> available = new ArrayList<>();
+                for (Object val : modelsMap.values()) {
+                    if (val instanceof Map<?, ?> m && "AVAILABLE".equals(m.get("status"))) {
+                        available.add(m);
+                    }
+                }
+                if (available.size() == 1) {
+                    primaryModel = available.get(0);
+                    primarySelectionStatus = "SINGLE_MODEL_AVAILABLE";
+                    primarySelectionPolicy = "ONLY_AVAILABLE_MODEL";
+                    primarySelectionReason = primaryModel.get("display_name") + " was the only model that returned a valid prediction.";
+                } else if (available.size() >= 2 && result.get("comparison") instanceof Map<?, ?> comp
+                        && "AGREE".equals(comp.get("condition_agreement"))) {
+                    // Prefer V2.6 metadata for display consistency when both models agree on the normalized condition
+                    Map<?, ?> v26 = modelsMap.get("v2_6") instanceof Map<?, ?> m && "AVAILABLE".equals(m.get("status")) ? m : null;
+                    primaryModel = v26 != null ? v26 : available.get(0);
+                    otherModel = available.get(0) == primaryModel ? available.get(1) : available.get(0);
+                    primarySelectionStatus = "AGREEMENT";
+                    primarySelectionPolicy = "NORMALIZED_AGREEMENT";
+                    primarySelectionReason = "Both models agreed on the normalized crop and condition.";
+                } else if (available.size() >= 2) {
+                    // Deterministic provisional tie-breaker (never based on raw softmax comparison):
+                    // 1. Prefer the model whose predicted crop matches the selected/field crop.
+                    // 2. Otherwise prefer AgroAI V2.6 because it has documented held-out validation/test metadata, while Su 0.1 has none in-repo.
+                    Map<?, ?> su01 = modelsMap.get("su_0_1") instanceof Map<?, ?> m && "AVAILABLE".equals(m.get("status")) ? m : null;
+                    Map<?, ?> v26 = modelsMap.get("v2_6") instanceof Map<?, ?> m && "AVAILABLE".equals(m.get("status")) ? m : null;
+                    boolean suMatchesCrop = su01 != null && !Boolean.TRUE.equals(su01.get("crop_mismatch"));
+                    boolean v26MatchesCrop = v26 != null && !Boolean.TRUE.equals(v26.get("crop_mismatch"));
+
+                    if (resolvedCrop != null && !resolvedCrop.isBlank() && v26MatchesCrop && !suMatchesCrop) {
+                        primaryModel = v26;
+                        otherModel = su01;
+                        primarySelectionPolicy = "CROP_COMPATIBILITY_MATCH";
+                        primarySelectionReason = "Models disagreed; selected AgroAI V2.6 provisionally because its predicted crop matches the field crop (" + resolvedCrop + ").";
+                    } else if (resolvedCrop != null && !resolvedCrop.isBlank() && suMatchesCrop && !v26MatchesCrop) {
+                        primaryModel = su01;
+                        otherModel = v26;
+                        primarySelectionPolicy = "CROP_COMPATIBILITY_MATCH";
+                        primarySelectionReason = "Models disagreed; selected Su 0.1 provisionally because its predicted crop matches the field crop (" + resolvedCrop + ").";
+                    } else if (v26 != null) {
+                        primaryModel = v26;
+                        otherModel = su01 != null ? su01 : (available.get(0) == v26 ? available.get(1) : available.get(0));
+                        primarySelectionPolicy = "EVALUATED_METADATA_PRIORITY_V26";
+                        primarySelectionReason = "Models disagreed without calibrated cross-model scores; selected AgroAI V2.6 provisionally because it carries documented held-out evaluation metadata (Su 0.1 has no real-plant evaluation report in this repo).";
+                    } else {
+                        primaryModel = available.get(0);
+                        otherModel = available.get(1);
+                        primarySelectionPolicy = "DETERMINISTIC_FALLBACK_ORDER";
+                        primarySelectionReason = "Models disagreed; selected " + primaryModel.get("display_name") + " provisionally using deterministic order.";
+                    }
+                    primarySelectionStatus = "PROVISIONAL_DISAGREEMENT";
+                }
+            }
+            if (primaryModel != null) {
+                envelope.put("predictedClass", primaryModel.get("predicted_class"));
+                envelope.put("diseaseName", primaryModel.get("condition") != null ? primaryModel.get("condition") : primaryModel.get("predicted_class"));
+                envelope.put("confidenceScore", primaryModel.get("confidence_score"));
+                envelope.put("confidence", primaryModel.get("confidence_percent"));
+                envelope.put("isHealthy", primaryModel.get("is_healthy"));
+                envelope.put("modelName", primaryModel.get("display_name"));
+                envelope.put("modelVersion", primaryModel.get("model_version"));
+                envelope.put("primarySelectionStatus", primarySelectionStatus);
+                envelope.put("primarySelectionPolicy", primarySelectionPolicy);
+                envelope.put("primarySelectionReason", primarySelectionReason);
+                if (otherModel != null) {
+                    Map<String, Object> otherSummary = new LinkedHashMap<>();
+                    otherSummary.put("modelId", otherModel.get("model_id"));
+                    otherSummary.put("displayName", otherModel.get("display_name"));
+                    otherSummary.put("crop", otherModel.get("crop"));
+                    otherSummary.put("condition", otherModel.get("condition") != null ? otherModel.get("condition") : otherModel.get("predicted_class"));
+                    otherSummary.put("confidencePercent", otherModel.get("confidence_percent"));
+                    envelope.put("otherModelSummary", otherSummary);
+                }
+            }
+
+            try {
+                repository.createWithActivity("ai_analysis_results", analysisId, envelope,
+                        MonitoringActivity.create(farmId, canonicalFieldId, uid, "HYBRID_DISEASE_ANALYSIS_" + envelope.getOrDefault("status", "COMPLETED"),
+                                "ANALYSIS", analysisId, "Hybrid disease analysis (" + resolvedMode + ")"));
+            } catch (RuntimeException ignoredPersist) {
+                // Do not lose a valid inference response if optional audit persistence fails transiently
+            }
+
+            if (researchService != null && primaryModel != null && !"FAILED".equals(envelope.get("status"))) {
+                try {
+                    Map<String, Object> research = researchService.triggerAsync(farmId, canonicalFieldId, analysisId, uid);
+                    envelope.put("researchStatus", research.getOrDefault("researchStatus", "PENDING"));
+                    envelope.put("latestResearchId", research.get("researchId"));
+                } catch (Exception ignored) {
+                    // Research worker errors must never invalidate a completed disease analysis.
+                }
+            }
+            return envelope;
+        } catch (RuntimeException e) {
+            boolean authMissing = e instanceof IllegalStateException && e.getMessage() != null && e.getMessage().contains("not configured");
+            Map<String, Object> failed = new LinkedHashMap<>();
+            failed.put("status", "FAILED");
+            failed.put("mode", resolvedMode);
+            failed.put("requested_model_id", modelId);
+            failed.put("selected_crop", resolvedCrop);
+            failed.put("partial", false);
+            failed.put("models", Map.of());
+            failed.put("comparison", Map.of(
+                    "comparable", false,
+                    "crop_agreement", "NOT_COMPARABLE",
+                    "condition_agreement", "NOT_COMPARABLE",
+                    "explanation", "Inference service could not be reached."
+            ));
+            failed.put("winner", null);
+            failed.put("error_code", authMissing ? "AI_SERVICE_AUTH_NOT_CONFIGURED" : "AI_SERVICE_UNAVAILABLE");
+            failed.put("message", authMissing
+                    ? "Hybrid disease inference is unavailable because backend service authentication is not configured."
+                    : "Hybrid disease inference is temporarily unavailable because the AI service could not be reached.");
+            failed.put("is_mock", false);
+            return failed;
+        }
+    }
 }

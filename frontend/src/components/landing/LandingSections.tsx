@@ -374,6 +374,7 @@ export const FinalCtaSection: React.FC = () => {
               src={paddyHarvestImg}
               alt="Golden-green paddy rice panicles in sunlight"
               loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div

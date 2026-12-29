@@ -17,9 +17,13 @@ export function useNotifications({ enabled, pollIntervalMs = 60000 }: UseNotific
   const [error, setError] = useState<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
   const requestSeqRef = useRef<number>(0);
+  const lastUnreadFetchAtRef = useRef<number>(0);
 
   const fetchUnreadCount = useCallback(async () => {
     if (!enabled) return;
+    const now = Date.now();
+    if (now - lastUnreadFetchAtRef.current < 10_000) return;
+    lastUnreadFetchAtRef.current = now;
     const seq = ++requestSeqRef.current;
     try {
       const resp = await notificationService.getUnreadCount();
@@ -49,6 +53,7 @@ export function useNotifications({ enabled, pollIntervalMs = 60000 }: UseNotific
         setHasNext(listResp.data.hasNext);
       }
       if (countResp.data && typeof countResp.data.unreadCount === 'number') {
+        lastUnreadFetchAtRef.current = Date.now();
         setUnreadCount(countResp.data.unreadCount);
       }
     } catch (err) {

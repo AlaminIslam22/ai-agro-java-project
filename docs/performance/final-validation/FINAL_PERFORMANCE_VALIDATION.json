@@ -1,0 +1,59 @@
+{
+  "phase": "final-performance-validation",
+  "capturedAt": "2026-12-30T04:05:00+06:00",
+  "environment": {
+    "os": "Windows",
+    "browser": "Headless Chromium (Playwright)",
+    "viewport": "1440x900",
+    "network": "unthrottled local loopback (vite preview http://127.0.0.1:4173)",
+    "sampleCountPerRoute": 3,
+    "lighthouseCliAvailable": false
+  },
+  "routes": {
+    "/": {
+      "medianFcpMs": 400,
+      "medianLcpMs": 1948,
+      "medianCls": 0.0034,
+      "medianDclMs": 264,
+      "medianLoadMs": 1690.3,
+      "jsTransferKB": 306.85,
+      "cssTransferKB": 16.5,
+      "imgTransferKB": 234.8,
+      "requests": 19,
+      "cdnTailwindLoaded": false,
+      "consoleErrors": 0
+    },
+    "/login": {
+      "medianFcpMs": 308,
+      "medianLcpMs": 580,
+      "medianCls": 0.0421,
+      "medianDclMs": 163,
+      "medianLoadMs": 387.5,
+      "jsTransferKB": 302.89,
+      "cssTransferKB": 16.5,
+      "imgTransferKB": 393.08,
+      "requests": 17,
+      "cdnTailwindLoaded": false,
+      "consoleErrors": 0
+    }
+  },
+  "unavailableMetrics": {
+    "lighthousePerformanceScore": "lighthouse CLI not installed locally",
+    "inp": "Requires real user interaction trace",
+    "tbt": "Requires Lighthouse CPU throttling run",
+    "speedIndex": "Requires Lighthouse visual progress trace"
+  },
+  "imageAudit": {
+    "file": "frontend/src/assets/login/aerial-crop-field.webp",
+    "format": "VP8 lossy WebP",
+    "dimensions": "1376x768",
+    "sizeBytes": 402518,
+    "sizeKB": 393.08,
+    "usedOnlyOn": "LoginPage.tsx",
+    "reencoded": false,
+    "reason": "No local WebP encoder (PIL/cwebp/sharp) installed; already 71.9% smaller than source JPG and /login LCP median is 580ms"
+  },
+  "tests": { "frontendUnit": "PASS (40/40 files, 227/227 tests)", "productionBuild": "PASS (255 modules, 106 JS chunks)" },
+  "protectedFilesModified": false,
+  "deployed": false
+}

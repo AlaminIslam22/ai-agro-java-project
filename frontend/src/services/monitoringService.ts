@@ -80,6 +80,25 @@ export const monitoringService = {
       timeout: 35000,
     })).data;
   },
+  async listDiseaseModels(farmId: string, fieldId: string) {
+    return (await apiClient.get<ApiResponse<MonitoringRecord>>(`${root(farmId, fieldId)}/disease-models`)).data;
+  },
+  async analyzeDiseaseHybrid(
+    farmId: string,
+    fieldId: string,
+    imageId: string,
+    options?: { mode?: 'AUTO_DUAL' | 'MANUAL'; modelId?: string; selectedCrop?: string }
+  ) {
+    return (await apiClient.post<ApiResponse<MonitoringRecord>>(`${root(farmId, fieldId)}/disease-analyses/hybrid`, null, {
+      params: {
+        imageId,
+        mode: options?.mode ?? 'AUTO_DUAL',
+        ...(options?.modelId ? { modelId: options.modelId } : {}),
+        ...(options?.selectedCrop ? { selectedCrop: options.selectedCrop } : {}),
+      },
+      timeout: 45000,
+    })).data;
+  },
   async diseaseAvailability(farmId: string, fieldId: string) {
     const key = `${farmId}:${fieldId}`;
     const now = Date.now();

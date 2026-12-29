@@ -6,6 +6,33 @@ import { monitoringService, validateCropImageFile } from '../services/monitoring
 import type { Field } from '../types/field';
 import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { EmptyState } from '../components/ui/EmptyState';
+import {
+  HybridDiseaseResultsPanel,
+  type HybridDiseaseResponse,
+} from '../components/monitoring/HybridDiseaseResultsPanel';
+
+export type ModelChoice = 'AUTO_DUAL' | 'SU_0_1_ONLY' | 'V2_6_ONLY';
+
+export function resolveModelChoicePayload(
+  choice: ModelChoice,
+  selectedCrop?: string
+): { mode: 'AUTO_DUAL' | 'MANUAL'; modelId?: 'su_0_1' | 'v2_6'; selectedCrop?: string } {
+  const crop = selectedCrop?.trim() || undefined;
+  if (choice === 'SU_0_1_ONLY') {
+    return { mode: 'MANUAL', modelId: 'su_0_1', selectedCrop: crop };
+  }
+  if (choice === 'V2_6_ONLY') {
+    return { mode: 'MANUAL', modelId: 'v2_6', selectedCrop: crop };
+  }
+  return { mode: 'AUTO_DUAL', modelId: undefined, selectedCrop: crop };
+}
+
+const V26_UNSUPPORTED_CROPS = ['POTATO', 'COTTON', 'SUGARCANE', 'TEA', 'WHEAT'];
+const CROP_OPTIONS = [
+  'Rice', 'Tomato', 'Jute', 'Mango', 'Beans', 'Chilli', 'Eggplant', 'Papaya',
+  'Guava', 'Jackfruit', 'Cabbage', 'Okra', 'Maize', 'Cassava', 'Cauliflower',
+  'Banana', 'Potato', 'Wheat', 'Tea', 'Cotton', 'Sugarcane',
+];
 
 export const UploadCropImagePage: React.FC = () => {
   const { activeFarm } = useFarm();
@@ -21,6 +48,9 @@ export const UploadCropImagePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modelChoice, setModelChoice] = useState<ModelChoice>('AUTO_DUAL');
+  const [selectedCrop, setSelectedCrop] = useState<string>('');
+  const [hybridResult, setHybridResult] = useState<HybridDiseaseResponse | null>(null);
 
   useEffect(() => {
     if (!activeFarm) return;
@@ -74,15 +104,32 @@ export const UploadCropImagePage: React.FC = () => {
 
     setUploading(true);
     setError(null);
+    setHybridResult(null);
     try {
       const res = await monitoringService.uploadImage(activeFarm.farmId, selectedFieldId, selectedFile, {
         category: 'LEAF',
         destination: 'Disease Detection',
       });
       const imgId = String(res.data?.id || res.data?.imageId || 'latest');
-      navigate(`/dashboard/ai/processing/${encodeURIComponent(imgId)}?fieldId=${encodeURIComponent(selectedFieldId)}`);
+      const payload = resolveModelChoicePayload(modelChoice, selectedCrop);
+      const hybridResp = await monitoringService.analyzeDiseaseHybrid(
+        activeFarm.farmId,
+        selectedFieldId,
+        imgId,
+        payload
+      );
+      if (hybridResp.data) {
+        const data = hybridResp.data as unknown as HybridDiseaseResponse;
+        setHybridResult(data);
+        if (data.status === 'FAILED') {
+          setError(data.message || 'The selected model could not complete this prediction.');
+        }
+      } else {
+        setError('Hybrid inference returned an empty response.');
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to upload crop foliage image');
+    } finally {
       setUploading(false);
     }
   };
@@ -208,6 +255,93 @@ export const UploadCropImagePage: React.FC = () => {
             </label>
           </div>
 
+          {/* Always-Visible 3-Option Model Selection */}
+          <div className="space-y-3 rounded-xl bg-surface-container-low/70 p-4 border border-outline-variant/30">
+            <div className="text-xs font-bold text-on-surface">
+              Choose Prediction Model *
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Disease prediction model">
+              <button
+                type="button"
+                role="radio"
+                onClick={() => setModelChoice('AUTO_DUAL')}
+                aria-checked={modelChoice === 'AUTO_DUAL'}
+                className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                  modelChoice === 'AUTO_DUAL'
+                    ? 'border-primary bg-primary/10 ring-2 ring-primary'
+                    : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container'
+                }`}
+              >
+                <span className="text-xs font-bold text-on-surface block">Automatic (Su 0.1 + V2.6)</span>
+                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                  Run both models in parallel and compare transparently.
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                onClick={() => setModelChoice('SU_0_1_ONLY')}
+                aria-checked={modelChoice === 'SU_0_1_ONLY'}
+                className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                  modelChoice === 'SU_0_1_ONLY'
+                    ? 'border-primary bg-primary/10 ring-2 ring-primary'
+                    : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container'
+                }`}
+              >
+                <span className="text-xs font-bold text-on-surface block">Su 0.1 Only</span>
+                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                  Run only Su 0.1 (94 classes, includes Potato).
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                onClick={() => setModelChoice('V2_6_ONLY')}
+                aria-checked={modelChoice === 'V2_6_ONLY'}
+                className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                  modelChoice === 'V2_6_ONLY'
+                    ? 'border-primary bg-primary/10 ring-2 ring-primary'
+                    : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container'
+                }`}
+              >
+                <span className="text-xs font-bold text-on-surface block">V2.6 Only</span>
+                <span className="text-[11px] text-on-surface-variant block mt-0.5">
+                  Run only AgroAI V2.6 (94 classes, 16 crops).
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1 max-w-sm">
+              <label className="text-[11px] font-bold text-on-surface" htmlFor="crop-select">
+                Crop Filter (Optional)
+              </label>
+              <select
+                id="crop-select"
+                value={selectedCrop}
+                onChange={(e) => setSelectedCrop(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-lowest text-on-surface text-xs border border-outline-variant/40 cursor-pointer"
+              >
+                <option value="">Auto-detect (use field crop on backend)</option>
+                {CROP_OPTIONS.map((crop) => (
+                  <option key={crop} value={crop}>
+                    {crop}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedCrop &&
+              V26_UNSUPPORTED_CROPS.includes(selectedCrop.toUpperCase()) &&
+              (modelChoice === 'AUTO_DUAL' || modelChoice === 'V2_6_ONLY') && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11px] font-medium">
+                  AgroAI V2.6 does not support {selectedCrop}.{' '}
+                  {modelChoice === 'AUTO_DUAL'
+                    ? 'Automatic mode will return a PARTIAL result using Su 0.1 only.'
+                    : 'Choose Su 0.1 Only or a supported crop (16 crops; Potato is unsupported in V2.6).'}
+                </div>
+              )}
+          </div>
+
           {/* Agronomic Observation Notes */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-on-surface" htmlFor="crop-notes">
@@ -251,6 +385,8 @@ export const UploadCropImagePage: React.FC = () => {
           </div>
         </form>
       </div>
+
+      {hybridResult && <HybridDiseaseResultsPanel result={hybridResult} />}
     </div>
   );
 };

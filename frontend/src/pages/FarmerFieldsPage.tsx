@@ -8,6 +8,7 @@ import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { FieldMonitoringPanel } from '../components/monitoring/FieldMonitoringPanel';
 import { getApiErrorMessage } from '../utils/apiError';
+import { prefetchRoute } from '../utils/routePrefetch';
 
 export const FarmerFieldsPage: React.FC = () => {
   const [assignments, setAssignments] = useState<FieldAssignment[]>([]);
@@ -135,6 +136,8 @@ export const FarmerFieldsPage: React.FC = () => {
               <div className="pt-3 border-t border-outline-variant/20 flex gap-2">
                 <Link
                   to={`/farmer/fields/${a.fieldId}`}
+                  onMouseEnter={() => prefetchRoute(`/farmer/fields/${a.fieldId}`)}
+                  onFocus={() => prefetchRoute(`/farmer/fields/${a.fieldId}`)}
                   className="flex-1 h-9 rounded-lg bg-primary hover:bg-secondary text-on-primary font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] transition-all no-underline"
                 >
                   <span className="material-symbols-outlined text-[16px]">dashboard</span>

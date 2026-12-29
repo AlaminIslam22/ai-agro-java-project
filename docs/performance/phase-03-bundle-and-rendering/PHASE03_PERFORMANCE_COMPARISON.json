@@ -1,0 +1,67 @@
+{
+  "phase": "phase-03-bundle-and-rendering",
+  "capturedAt": "2026-12-30T03:59:30+06:00",
+  "environment": "Windows / main (56caf28) / Vite 8.4.0 / Tailwind CSS 3.4.17",
+  "metrics": {
+    "js_total_size": {
+      "before": 1957.79,
+      "after": 1957.79,
+      "unit": "KB",
+      "measurement_method": "Recursive sum of dist/assets/*.js",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Raw uncompressed size"
+    },
+    "initial_js_entry_gzip": {
+      "before": 29.07,
+      "after": 29.09,
+      "unit": "kB",
+      "measurement_method": "Vite build gzip output for index-*.js",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Excludes preloaded shared vendor chunks"
+    },
+    "css_total_size": {
+      "before": 101.32,
+      "after": 101.32,
+      "unit": "KB",
+      "measurement_method": "Recursive sum of dist/**/*.css",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Compiled static Tailwind v3.4.17 CSS"
+    },
+    "chunk_count": {
+      "before": 106,
+      "after": 106,
+      "unit": "chunks",
+      "measurement_method": "Count of dist/assets/*.js",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "None"
+    },
+    "largest_chunk": {
+      "before": 497.7,
+      "after": 497.7,
+      "unit": "KB",
+      "measurement_method": "vendor-firebase-DUluttBw.js size",
+      "environment": "local production build",
+      "sample_count": 1,
+      "availability": "measured",
+      "limitations": "Firebase Auth + Firestore SDK"
+    },
+    "route_loading_duration": { "before": null, "after": null, "unit": "ms", "measurement_method": "Browser trace", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "dashboard_rendering_duration": { "before": null, "after": null, "unit": "ms", "measurement_method": "React Profiler", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "lcp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "inp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Chrome DevTools trace", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "cls": { "before": null, "after": null, "unit": "score", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "fcp": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "tbt": { "before": null, "after": null, "unit": "ms", "measurement_method": "Lighthouse", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "main_thread_long_tasks": { "before": null, "after": null, "unit": "tasks", "measurement_method": "PerformanceObserver", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "api_request_count": { "before": null, "after": null, "unit": "requests", "measurement_method": "Network tab", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" },
+    "duplicate_request_count": { "before": null, "after": null, "unit": "requests", "measurement_method": "Network tab", "environment": "browser", "sample_count": 0, "availability": "unavailable", "limitations": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)" }
+  }
+}

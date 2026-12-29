@@ -79,17 +79,26 @@ export const LeafDiseaseProcessingCard: React.FC<LeafDiseaseProcessingCardProps>
             <span className="material-symbols-outlined text-[48px] text-emerald-300">eco</span>
           )}
 
-          {/* Corner Scanning Brackets */}
-          <div aria-hidden="true" className="absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-emerald-400 rounded-tl-md pointer-events-none" />
-          <div aria-hidden="true" className="absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-emerald-400 rounded-tr-md pointer-events-none" />
-          <div aria-hidden="true" className="absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-emerald-400 rounded-bl-md pointer-events-none" />
-          <div aria-hidden="true" className="absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-emerald-400 rounded-br-md pointer-events-none" />
-
-          {/* Moving Horizontal Scanning Line */}
+          {/* Subtle Agronomic Scan Grid Overlay */}
           <div
             aria-hidden="true"
-            className="agro-scan-sweep absolute left-3 right-3 top-3 h-0.5 bg-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.95)] rounded-full pointer-events-none"
+            className="agro-scan-grid absolute inset-0 pointer-events-none opacity-60"
           />
+
+          {/* Corner Scanning Brackets */}
+          <div aria-hidden="true" className="agro-scan-bracket absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-[#c5ed8d] rounded-tl-md pointer-events-none" />
+          <div aria-hidden="true" className="agro-scan-bracket absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-[#c5ed8d] rounded-tr-md pointer-events-none" />
+          <div aria-hidden="true" className="agro-scan-bracket absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-[#c5ed8d] rounded-bl-md pointer-events-none" />
+          <div aria-hidden="true" className="agro-scan-bracket absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-[#c5ed8d] rounded-br-md pointer-events-none" />
+
+          {/* Modern Adaptive Sweeping Laser Beam */}
+          <div
+            aria-hidden="true"
+            className="agro-scan-beam absolute inset-0 pointer-events-none"
+          >
+            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#67b64e]/45 via-[#67b64e]/15 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-[3px] bg-gradient-to-r from-transparent via-[#c5ed8d] to-transparent shadow-[0_0_16px_rgba(197,237,141,0.95)]" />
+          </div>
         </div>
       </div>
 

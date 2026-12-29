@@ -19,6 +19,9 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (id.includes('@firebase/analytics') || id.includes('firebase/analytics')) {
+              return 'vendor-firebase-analytics';
+            }
             if (id.includes('firebase')) {
               return 'vendor-firebase';
             }

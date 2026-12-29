@@ -1,0 +1,45 @@
+{
+  "project": "AgroAI",
+  "repository": "D:\\agro-ai-java-project",
+  "branch": "main",
+  "head": "56caf28",
+  "completedAt": "2026-12-30T04:04:00+06:00",
+  "phases": {
+    "phase_01_root_contexts": "IMPLEMENTED_AND_VERIFIED",
+    "phase_02_tailwind_build_time": "IMPLEMENTED_AND_VERIFIED",
+    "phase_03_bundle_and_assets": "IMPLEMENTED_AND_VERIFIED",
+    "phase_04_firebase_audit": "EXISTING_AND_VERIFIED_NO_CHANGE",
+    "phase_05_react_runtime_audit": "EXISTING_AND_VERIFIED_PROFILER_UNAVAILABLE",
+    "phase_06_route_delivery_audit": "EXISTING_AND_VERIFIED_NO_CHANGE",
+    "phase_07_asset_audit": "EXISTING_AND_VERIFIED",
+    "phase_08_network_audit": "VERIFIED_TRACE_UNAVAILABLE",
+    "phase_09_core_web_vitals": "UNAVAILABLE_429_QUOTA",
+    "phase_10_accessibility_audit": "EXISTING_AND_VERIFIED",
+    "phase_11_deployment_readiness_audit": "EXISTING_AND_VERIFIED",
+    "phase_12_final_hardening": "COMPLETE_AND_VERIFIED",
+    "phase_13_regression_verification": "COMPLETE_AUTOMATED_LIVE_PENDING"
+  },
+  "metrics": {
+    "tailwind_play_cdn": { "before": "present_render_blocking", "after": "removed" },
+    "index_html_raw_kb": { "before": 8.35, "after": 3.01, "delta_percent": -63.95 },
+    "index_html_gzip_kb": { "before": 1.74, "after": 1.06, "delta_percent": -39.08 },
+    "css_total_kb": { "before": 7.38, "after": 101.32, "note": "Before excluded runtime JS-generated Tailwind CSS; after index CSS is 16.98 kB gzip" },
+    "js_total_kb": { "before": 1957.11, "after": 1957.87, "chunks": 106 },
+    "images_dist_kb": { "before": 771.02, "after": 771.02, "note": "Source JPGs (3822 KB) excluded from dist" },
+    "modules_transformed": 255,
+    "frontend_tests": { "status": "PASS", "files": 40, "tests": 227 },
+    "core_web_vitals": {
+      "lcp": null,
+      "inp": null,
+      "cls": null,
+      "fcp": null,
+      "tbt": null,
+      "reason": "Browser QA subagent blocked by RESOURCE_EXHAUSTED (429)"
+    }
+  },
+  "protected_files_modified": false,
+  "backend_modified": false,
+  "ai_models_modified": false,
+  "git_committed_or_pushed": false,
+  "deployed": false
+}

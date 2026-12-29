@@ -176,6 +176,25 @@ public class FieldMonitoringController {
         return ResponseEntity.ok(ApiResponse.success(disease.availability(farmId, fieldId, user.getUid()), "Disease model availability retrieved"));
     }
 
+    @GetMapping("/disease-models")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> listDiseaseModels(@PathVariable String farmId,
+            @PathVariable String fieldId, @AuthenticationPrincipal FirebaseUserDetails user) {
+        return ResponseEntity.ok(ApiResponse.success(disease.listModels(farmId, fieldId, user.getUid()), "Disease model registry retrieved"));
+    }
+
+    @RequiresRevocationCheck
+    @PostMapping("/disease-analyses/hybrid")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> requestHybridDiseaseAnalysis(@PathVariable String farmId,
+            @PathVariable String fieldId,
+            @RequestParam String imageId,
+            @RequestParam(defaultValue = "AUTO_DUAL") String mode,
+            @RequestParam(required = false) String modelId,
+            @RequestParam(required = false) String selectedCrop,
+            @AuthenticationPrincipal FirebaseUserDetails user) {
+        Map<String, Object> result = disease.submitHybrid(farmId, fieldId, imageId, user.getUid(), mode, modelId, selectedCrop);
+        return ResponseEntity.ok(ApiResponse.success(result, "Hybrid disease analysis processed"));
+    }
+
     @GetMapping("/disease-analyses/{analysisId}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getDiseaseAnalysis(@PathVariable String farmId,
             @PathVariable String fieldId, @PathVariable String analysisId, @AuthenticationPrincipal FirebaseUserDetails user) {

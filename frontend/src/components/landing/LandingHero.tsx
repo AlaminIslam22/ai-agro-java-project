@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { prefetchRoute } from '../../utils/routePrefetch';
 import heroAgricultureImg from '../../assets/landing/hero-agriculture.webp';
 
 const TRUST_PILLARS = [
@@ -76,6 +77,8 @@ export const LandingHero: React.FC = () => {
             <div className="agro-hero-enter-delay-3 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3.5 pt-1">
               <Link
                 to={isAuthenticated ? '/dashboard' : '/register'}
+                onMouseEnter={() => prefetchRoute(isAuthenticated ? '/dashboard' : '/register')}
+                onFocus={() => prefetchRoute(isAuthenticated ? '/dashboard' : '/register')}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-12 px-7 rounded-full bg-primary hover:bg-secondary text-on-primary font-bold text-sm shadow-md hover:shadow-lg active:scale-[0.98] transition-colors no-underline group"
               >
                 <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>

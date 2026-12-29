@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { prefetchRoute } from '../../utils/routePrefetch';
 import { useAuth } from '../../context/AuthContext';
 import { useFarm } from '../../context/FarmContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -226,6 +227,8 @@ export const DashboardLayout: React.FC = () => {
                     key={item.path}
                     to={item.path}
                     onClick={onNavigate}
+                    onMouseEnter={() => prefetchRoute(item.path)}
+                    onFocus={() => prefetchRoute(item.path)}
                     title={collapsed ? item.label : undefined}
                     className={`group flex items-center ${
                       collapsed ? 'justify-center px-2' : 'gap-3 px-3'
@@ -592,7 +595,19 @@ export const DashboardLayout: React.FC = () => {
 
         {/* Content Outlet */}
         <main className="flex-1 w-full min-w-0 p-4 sm:p-6 lg:p-8 bg-surface">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div
+                className="min-h-[40vh] flex items-center justify-center"
+                role="status"
+                aria-label="Loading page content"
+              >
+                <span className="w-6 h-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

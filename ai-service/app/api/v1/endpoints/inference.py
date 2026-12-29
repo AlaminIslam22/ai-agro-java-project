@@ -6,13 +6,16 @@ from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.core.config import settings
 from app.core.image_preprocessing import ImageValidationError, PreprocessorUnavailable, _sniff_format
+from app.schemas.hybrid_inference import HybridInferenceResponse, ModelRegistryResponse, PredictionMode
 from app.schemas.inference import InferenceResponse, ModelAvailability
+from app.services.disease_adapters import AgroAIV26Adapter, Su01Adapter
 from app.services.disease_detection_service import (
     PREPROCESSING_VERSION,
     TARGET_HEIGHT,
     TARGET_WIDTH,
     DiseaseDetectionService,
 )
+from app.services.hybrid_disease_registry import HybridModelRegistry
 
 router = APIRouter()
 
@@ -20,6 +23,14 @@ router = APIRouter()
 @lru_cache(maxsize=1)
 def get_disease_service() -> DiseaseDetectionService:
     return DiseaseDetectionService(settings.DISEASE_MODEL_DIR)
+
+
+@lru_cache(maxsize=1)
+def get_hybrid_registry() -> HybridModelRegistry:
+    return HybridModelRegistry([
+        Su01Adapter(get_disease_service()),
+        AgroAIV26Adapter(settings.V26_MODEL_DIR),
+    ])
 
 
 def require_backend_key(value: str | None) -> None:
@@ -104,3 +115,79 @@ async def infer_disease(
         raise HTTPException(status_code=503, detail={"code": "PREPROCESSOR_UNAVAILABLE", "message": str(exc)}) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail={"code": "INFERENCE_FAILED", "message": "Model inference failed"}) from exc
+
+
+@router.get("/models", response_model=ModelRegistryResponse)
+def list_disease_models(x_ai_service_key: str | None = Header(default=None)) -> ModelRegistryResponse:
+    require_backend_key(x_ai_service_key)
+    return get_hybrid_registry().list_models()
+
+
+@router.post("/disease/hybrid", response_model=HybridInferenceResponse)
+async def infer_disease_hybrid(
+    request: Request,
+    mode: PredictionMode = "AUTO_DUAL",
+    model_id: str | None = None,
+    selected_crop: str | None = None,
+    x_ai_service_key: str | None = Header(default=None),
+) -> HybridInferenceResponse:
+    require_backend_key(x_ai_service_key)
+
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    req_mode: str = request.query_params.get("mode", mode)
+    req_model_id: str | None = request.query_params.get("model_id", model_id)
+    req_crop: str | None = request.query_params.get("selected_crop", selected_crop)
+
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(status_code=422, detail={"code": "EMPTY_IMAGE", "message": "Multipart field 'file' is required"})
+        image_bytes = await upload.read()
+        if len(image_bytes) > settings.MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail={"code": "IMAGE_TOO_LARGE"})
+        declared = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+        if form.get("mode"):
+            req_mode = str(form.get("mode")).strip()
+        if form.get("model_id"):
+            req_model_id = str(form.get("model_id")).strip()
+        if form.get("selected_crop"):
+            req_crop = str(form.get("selected_crop")).strip()
+    else:
+        chunks = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > settings.MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail={"code": "IMAGE_TOO_LARGE"})
+            chunks.append(chunk)
+        image_bytes = b"".join(chunks)
+        declared = content_type
+
+    req_mode = req_mode.upper()
+    if req_mode not in ("AUTO_DUAL", "MANUAL"):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_MODE", "message": "mode must be AUTO_DUAL or MANUAL"})
+
+    try:
+        actual_type = _sniff_format(image_bytes)
+    except ImageValidationError as exc:
+        raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
+
+    if declared not in ("", "application/octet-stream", actual_type):
+        raise HTTPException(status_code=422, detail={"code": "CONTENT_TYPE_MISMATCH"})
+
+    registry = get_hybrid_registry()
+    if req_mode == "MANUAL" and (not req_model_id or not registry.has_model(req_model_id)):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_MODEL_ID", "message": "Valid model_id is required for MANUAL mode"},
+        )
+
+    return await anyio.to_thread.run_sync(
+        registry.predict_hybrid,
+        image_bytes,
+        actual_type,
+        req_mode,  # type: ignore[arg-type]
+        req_model_id,
+        req_crop,
+    )

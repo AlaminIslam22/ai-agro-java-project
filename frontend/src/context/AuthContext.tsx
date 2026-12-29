@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { auth, isFirebaseClientConfigured } from '../services/firebase';
 import { onAuthStateChanged, signOut as fbSignOut, sendEmailVerification, type User } from 'firebase/auth';
 import { userService } from '../services/userService';
@@ -146,7 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('agroai:unauthorized', handleUnauthorized);
   }, []);
 
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     if (auth?.currentUser) {
       try {
         await auth.currentUser.getIdToken(true);
@@ -155,15 +155,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       await loadBackendProfile(auth.currentUser);
     }
-  };
+  }, []);
 
-  const sendVerificationEmail = async () => {
+  const sendVerificationEmail = useCallback(async () => {
     if (auth?.currentUser) {
       await sendEmailVerification(auth.currentUser);
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     if (auth) {
       try {
         await fbSignOut(auth);
@@ -177,9 +177,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setProfileUninitialized(false);
     setError(null);
-  };
+  }, []);
 
-  const mockLogin = (role: 'owner' | 'farmer' = 'owner') => {
+  const mockLogin = useCallback((role: 'owner' | 'farmer' = 'owner') => {
     if (!import.meta.env.DEV) {
       setUser(null);
       setProfileUninitialized(false);
@@ -201,24 +201,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('agroai_mock_token', `mock.jwt.token.${role}`);
     setUser(mockUser);
     setProfileUninitialized(false);
-  };
+  }, []);
+
+  const isAuthenticated = Boolean(user);
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      loading,
+      isAuthenticated,
+      profileUninitialized,
+      userRole,
+      perspective: userRole,
+      error,
+      refreshProfile,
+      sendVerificationEmail,
+      logout,
+      mockLogin,
+    }),
+    [
+      user,
+      loading,
+      isAuthenticated,
+      profileUninitialized,
+      userRole,
+      error,
+      refreshProfile,
+      sendVerificationEmail,
+      logout,
+      mockLogin,
+    ]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        isAuthenticated: Boolean(user),
-        profileUninitialized,
-        userRole,
-        perspective: userRole,
-        error,
-        refreshProfile,
-        sendVerificationEmail,
-        logout,
-        mockLogin,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

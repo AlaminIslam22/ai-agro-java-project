@@ -10,14 +10,13 @@ import {
 import type { Field } from '../types/field';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
-import {
-  DiseaseDetectionCard,
-  DiseaseIntelligenceSummaryPanel,
-} from '../components/monitoring/DiseaseDetectionCard';
+import { DiseaseDetectionCard } from '../components/monitoring/DiseaseDetectionCard';
 import {
   LeafDiseaseProcessingCard,
   type LeafProcessingStep,
 } from '../components/monitoring/LeafDiseaseProcessingCard';
+import { type HybridDiseaseResponse } from '../components/monitoring/HybridDiseaseResultsPanel';
+import { resolveModelChoicePayload, type ModelChoice } from './UploadCropImagePage';
 import { FieldMonitoringActionsBar } from '../components/monitoring/FieldMonitoringActionsBar';
 import { IoTDeviceConnectionPanel } from '../components/monitoring/IoTDeviceConnectionPanel';
 import heroAgricultureImg from '../assets/landing/hero-agriculture.webp';
@@ -126,6 +125,9 @@ export const FarmerFieldDetailsPage: React.FC = () => {
   const [analyzingDisease, setAnalyzingDisease] = useState(false);
   const [diseaseStep, setDiseaseStep] = useState<LeafProcessingStep>('idle');
   const [diseaseResult, setDiseaseResult] = useState<MonitoringRecord | null>(null);
+  const [modelChoice, setModelChoice] = useState<ModelChoice>('AUTO_DUAL');
+  const [manualSectionOpen, setManualSectionOpen] = useState<boolean>(false);
+  const [hybridResult, setHybridResult] = useState<HybridDiseaseResponse | null>(null);
   const [diseaseAnalyses, setDiseaseAnalyses] = useState<MonitoringRecord[]>([]);
   const [diseaseAvailability, setDiseaseAvailability] = useState<{
     available?: boolean;
@@ -375,6 +377,7 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     setAnalyzingDisease(true);
     setDiseaseStep('uploading');
     setDiseaseError(null);
+    setHybridResult(null);
 
     const targetFarmId =
       field.farmId || (fieldId && fieldId.includes('--') ? fieldId.split('--')[0] : '');
@@ -391,17 +394,31 @@ export const FarmerFieldDetailsPage: React.FC = () => {
       if (!imageId) throw new Error('Image uploaded but server did not return an image ID.');
 
       setDiseaseStep('inferring');
-      const analysisRes = await monitoringService.analyzeDisease(
+      const payload = resolveModelChoicePayload(modelChoice, field.cropType);
+      const hybridRes = await monitoringService.analyzeDiseaseHybrid(
         targetFarmId,
         targetFieldId,
         imageId,
-        `${attemptKey}_dis`
+        payload
       );
-      setDiseaseResult(analysisRes.data || null);
+      if (hybridRes.data) {
+        const data = hybridRes.data as unknown as HybridDiseaseResponse;
+        setHybridResult(data);
+        setDiseaseResult(hybridRes.data as MonitoringRecord);
+        if (data.status === 'FAILED') {
+          setDiseaseError(data.message || 'The selected model could not complete this prediction.');
+        }
+      } else {
+        setDiseaseError('Disease analysis returned an empty response.');
+      }
 
-      const diseaseRes = await monitoringService.analyses(targetFarmId, targetFieldId, null, 10);
-      if (diseaseRes?.data?.items) {
-        setDiseaseAnalyses(diseaseRes.data.items);
+      try {
+        const diseaseRes = await monitoringService.analyses(targetFarmId, targetFieldId, null, 10);
+        if (diseaseRes?.data?.items) {
+          setDiseaseAnalyses(diseaseRes.data.items);
+        }
+      } catch {
+        // Keep the fresh hybrid result visible even if history list refresh fails
       }
     } catch (err: unknown) {
       setDiseaseError(parseApiErrorMessage(err, 'Disease analysis request failed.'));
@@ -473,13 +490,6 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     }
   };
 
-  const scrollToFullIntelligence = () => {
-    document.getElementById('full-disease-intelligence')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  };
-
   const fieldOverviewCards = field
     ? [
         {
@@ -529,9 +539,50 @@ export const FarmerFieldDetailsPage: React.FC = () => {
     latestAnalysis?.predictedWaterNeed || latestAnalysis?.waterNeed ||
     latestAnalysis?.predictedFieldStatus || latestAnalysis?.fieldStatus
   );
+  const heroStatusLabel =
+    runningAnalysis ||
+    evaluationStatus === 'PENDING' ||
+    evaluationStatus === 'PROCESSING' ||
+    tabularStatus === 'PENDING' ||
+    tabularStatus === 'PROCESSING'
+      ? 'Analyzing…'
+      : latestAnalysis && (evaluationStatus === 'FAILED' || tabularStatus === 'FAILED')
+        ? 'Failed'
+        : latestAnalysis && tabularStatus === 'MODEL_UNAVAILABLE'
+          ? 'Unavailable'
+          : latestAnalysis && hasTabularOutput
+            ? String(
+                latestAnalysis.predictedFieldStatus ||
+                  latestAnalysis.fieldStatus ||
+                  'Normal'
+              )
+            : 'Pending Data';
+  const heroWaterNeed =
+    latestAnalysis && hasTabularOutput
+      ? String(latestAnalysis.predictedWaterNeed || latestAnalysis.waterNeed || '—')
+      : '—';
+  const heroRecommendedCrop =
+    latestAnalysis && hasTabularOutput
+      ? String(latestAnalysis.recommendedCrop || field?.cropType || '—')
+      : field?.cropType || '—';
+  const heroDiseaseEngine = diseaseResult?.status
+    ? String(diseaseResult.status)
+    : diseaseAvailability?.available
+      ? 'AVAILABLE'
+      : String(latestAnalysis?.diseaseDetectionStatus || 'READY');
+  const heroMeterPercent =
+    heroStatusLabel === 'Optimal' || heroStatusLabel === 'Normal' || heroStatusLabel === 'Healthy'
+      ? 92
+      : heroStatusLabel === 'Attention' || heroStatusLabel === 'Warning'
+        ? 68
+        : heroStatusLabel === 'Critical' || heroStatusLabel === 'Failed'
+          ? 30
+          : heroStatusLabel === 'Analyzing…'
+            ? 50
+            : 0;
 
   return (
-    <div className="space-y-5 max-w-[1520px] mx-auto pb-12">
+    <div className="space-y-4 sm:space-y-5 max-w-[1480px] mx-auto pb-12">
       {loading && <LoadingSkeleton type="dashboard" />}
 
       {!loading && error && (
@@ -550,24 +601,26 @@ export const FarmerFieldDetailsPage: React.FC = () => {
 
       {!loading && !error && field && (
         <>
-          {/* C. Wide Field Hero Banner */}
-          <div className="agro-hero-enter relative rounded-3xl overflow-hidden shadow-md border border-outline-variant/30 bg-[#103823] text-white">
+          {/* C. Compact Forest-Green Gradient Hero + Glass Status Card */}
+          <section
+            id="overview"
+            className="agro-hero-enter relative overflow-hidden rounded-[22px] text-white shadow-md border border-[#176b3a]/40"
+            style={{
+              background: 'linear-gradient(115deg, #103f24, #197341 62%, #67b64e)',
+            }}
+          >
             <img
               src={heroAgricultureImg}
-              alt="Agricultural field landscape"
-              className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
-            />
-            <div
+              alt=""
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#0b2b1a]/95 via-[#103823]/80 to-[#103823]/40"
+              className="absolute inset-0 w-full h-full object-cover object-center opacity-15 mix-blend-luminosity pointer-events-none"
             />
-
-            <div className="relative px-6 py-5 sm:px-8 sm:py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-2 min-w-0">
+            <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(240px,0.72fr)] gap-4 p-4 sm:p-6 items-center">
+              <div className="space-y-2.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     to="/farmer/fields"
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold no-underline transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold no-underline transition-colors"
                   >
                     <span className="material-symbols-outlined text-[14px]">arrow_back</span>
                     <span>Assigned Fields</span>
@@ -589,361 +642,439 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white break-words">
-                    {field.name}
-                  </h1>
+                <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={field.status || 'ACTIVE'} />
+                  {field.cropType && (
+                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-white/15 border border-white/25 text-white">
+                      <span className="material-symbols-outlined text-[13px]">eco</span>
+                      <span>{field.cropType}</span>
+                    </span>
+                  )}
+                  {field.localFieldId && (
+                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-white/15 border border-white/25 text-white">
+                      <span className="material-symbols-outlined text-[13px]">location_on</span>
+                      <span>{field.localFieldId}</span>
+                    </span>
+                  )}
                 </div>
 
-                <p className="text-xs text-emerald-100/90 break-all">
-                  Holding Farm: <span className="font-mono font-bold text-white">{field.farmId}</span>{' '}
-                  <span className="mx-1.5 opacity-60">|</span>
-                  Sector ID: <span className="font-mono">{field.fieldId}</span>
+                <h1 className="text-2xl sm:text-[32px] font-bold leading-tight tracking-tight text-white break-words">
+                  {field.name}
+                </h1>
+                <p className="text-xs sm:text-[13px] text-[#e1f1e4]">
+                  Field health, latest insights and next actions in one place.
                 </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span
+                    title={field.farmId}
+                    className="max-w-full truncate rounded-lg bg-black/20 px-2.5 py-1 text-[11px] font-mono text-white/95"
+                  >
+                    Farm: {field.farmId}
+                  </span>
+                  <span
+                    title={field.fieldId}
+                    className="max-w-full truncate rounded-lg bg-black/20 px-2.5 py-1 text-[11px] font-mono text-white/95"
+                  >
+                    Sector: {field.fieldId}
+                  </span>
+                </div>
               </div>
 
-              <div className="hidden lg:flex items-center gap-3 px-5 py-3.5 rounded-2xl bg-white/85 dark:bg-black/45 backdrop-blur-md border border-white/40 text-on-surface dark:text-white shadow-lg shrink-0">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-primary dark:text-emerald-300 flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">eco</span>
+              <aside
+                aria-label="Latest field status"
+                className="rounded-[18px] bg-white/15 border border-white/30 backdrop-blur-md p-3.5 sm:p-4 text-white shadow-sm"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] text-[#e4f2e6]">
+                  <span className="material-symbols-outlined text-[14px]">monitoring</span>
+                  <span>Latest field status</span>
                 </div>
-                <p className="text-xs font-bold leading-snug max-w-[165px]">
-                  &ldquo;Healthy Fields, Prosperous Harvest&rdquo;
-                </p>
-              </div>
+                <strong className="block text-xl sm:text-2xl font-bold mt-0.5 truncate">
+                  {heroStatusLabel}
+                </strong>
+                <div
+                  role="progressbar"
+                  aria-valuenow={heroMeterPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Field status indicator"
+                  className="h-1.5 rounded-full bg-white/25 overflow-hidden my-2.5"
+                >
+                  <div
+                    className={`h-full rounded-full bg-[#c5ed8d] transition-all duration-500 ${
+                      heroStatusLabel === 'Analyzing…' ? 'agro-indeterminate-bar w-2/5' : ''
+                    }`}
+                    style={
+                      heroStatusLabel === 'Analyzing…'
+                        ? undefined
+                        : { width: `${heroMeterPercent}%` }
+                    }
+                  />
+                </div>
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#e2f0e4]">Water need</span>
+                    <b className="truncate">{heroWaterNeed}</b>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#e2f0e4]">Recommended crop</span>
+                    <b className="capitalize truncate">{heroRecommendedCrop}</b>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#e2f0e4]">Disease engine</span>
+                    <b className="truncate">{heroDiseaseEngine}</b>
+                  </div>
+                </div>
+                <div className="text-[11px] text-[#e4f2e6]/90 mt-2.5 pt-2 border-t border-white/15">
+                  {latestAnalysis?.createdAt
+                    ? `Evaluated ${new Date(String(latestAnalysis.createdAt)).toLocaleString()}`
+                    : 'No evaluation recorded yet'}
+                </div>
+              </aside>
             </div>
-          </div>
+          </section>
 
-          {/* C2. Field-Specific Monitoring Action Buttons */}
+          {/* C2. Field-Specific Monitoring Action Buttons (4-card dynamic nav bar) */}
           <FieldMonitoringActionsBar
             role="farmer"
             fieldId={field.fieldId}
             farmId={field.farmId}
           />
-          {field.source === 'AUTOMATIC_IOT' && <IoTDeviceConnectionPanel
-            key={field.fieldId}
-            farmId={field.farmId}
-            fieldId={field.fieldId}
-          />}
+          {field.source === 'AUTOMATIC_IOT' && (
+            <IoTDeviceConnectionPanel
+              key={field.fieldId}
+              farmId={field.farmId}
+              fieldId={field.fieldId}
+            />
+          )}
 
-          {/* D. 1. Field Overview & Parameters + E. AI Agronomic Decision Alert */}
-          <div className="agro-hero-enter-delay-1 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[20px] text-primary">eco</span>
-                <h2 className="text-sm sm:text-base font-bold text-on-surface">
-                  1. Field Overview &amp; Parameters
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleRunAiAnalysis}
-                disabled={runningAnalysis}
-                className="h-9 px-4 rounded-full bg-[#0e3b24] hover:bg-[#175534] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <span
-                  className={`material-symbols-outlined text-[16px] ${
-                    runningAnalysis ? 'animate-spin' : ''
-                  }`}
-                >
-                  {runningAnalysis ? 'progress_activity' : 'play_circle'}
-                </span>
-                <span>{runningAnalysis ? 'Refreshing...' : 'Refresh Field AI Status'}</span>
-              </button>
-            </div>
-
-            {/* 6 Horizontally Aligned Parameter Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              {fieldOverviewCards.map((item) => (
-                <div
-                  key={item.label}
-                  className="p-3.5 rounded-2xl bg-surface-container-low/70 border border-outline-variant/25 flex flex-col items-center text-center gap-1.5"
-                >
-                  <div
-                    className={`w-8 h-8 rounded-xl ${item.tone} flex items-center justify-center`}
-                  >
-                    <span className="material-symbols-outlined text-[17px]">{item.icon}</span>
-                  </div>
-                  <span className="text-[11px] font-medium text-on-surface-variant leading-tight">
-                    {item.label}
-                  </span>
-                  <span className="text-xs sm:text-sm font-bold text-on-surface break-words">
-                    {item.value}
-                  </span>
+          {/* D & E. BENTO ROW 1: Field Overview (7 cols) + AI Decision (5 cols) */}
+          <div className="agro-hero-enter-delay-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* Field Overview Card (span-7) */}
+            <section className="lg:col-span-7 bg-surface-container-lowest rounded-[20px] border border-outline-variant/30 p-4 sm:p-5 shadow-sm flex flex-col gap-3.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="w-10 h-10 rounded-[13px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]">eco</span>
                 </div>
-              ))}
-            </div>
-
-            {field.notes && (
-              <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20 text-xs">
-                <span className="font-bold text-on-surface">Agronomic Notes: </span>
-                <span className="text-on-surface-variant">{field.notes}</span>
-              </div>
-            )}
-
-            {/* E. AI Agronomic Decision Panel */}
-            {analysisError && (
-              <div
-                role="alert"
-                className="p-3.5 rounded-2xl bg-error/10 border border-error/30 text-xs text-error flex items-center gap-2"
-              >
-                <span className="material-symbols-outlined text-[16px]">error</span>
-                <span>{analysisError}</span>
-              </div>
-            )}
-
-            {runningAnalysis || evaluationStatus === 'PENDING' ||
-            evaluationStatus === 'PROCESSING' || tabularStatus === 'PENDING' ||
-            tabularStatus === 'PROCESSING' ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="p-4 rounded-2xl bg-secondary/10 border border-secondary/30 text-xs text-on-surface flex items-center gap-3"
-              >
-                <span className="material-symbols-outlined text-[20px] text-secondary animate-spin">
-                  sync
-                </span>
-                <div>
-                  <p className="font-bold text-secondary">AI Agronomic Analysis in Progress</p>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-on-surface leading-tight">
+                    1. Field Overview &amp; Parameters
+                  </h2>
                   <p className="text-[11px] text-on-surface-variant">
-                    The backend is evaluating eligible real field measurements.
+                    Essential field information
                   </p>
                 </div>
-              </div>
-            ) : latestAnalysis && (evaluationStatus === 'FAILED' || tabularStatus === 'FAILED') ? (
-              <div role="status" className="p-4 rounded-2xl bg-error/10 border border-error/30 text-xs text-error">
-                Automatic evaluation failed. The real telemetry remains saved; a later eligible reading can retry evaluation.
-              </div>
-            ) : latestAnalysis && tabularStatus === 'MODEL_UNAVAILABLE' ? (
-              <div role="status" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-on-surface">
-                <p className="font-bold">MODEL_UNAVAILABLE — no prediction generated</p>
-                <p className="mt-1 text-on-surface-variant">Required real measurements are available, but the configured tabular model could not provide an evaluated result.</p>
-              </div>
-            ) : latestAnalysis && (evaluationStatus === 'INSUFFICIENT_DATA' ||
-              tabularStatus === 'INSUFFICIENT_DATA' || tabularStatus === 'INSUFFICIENT_TELEMETRY' ||
-              !hasTabularOutput) ? (
-              <div role="status" className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-on-surface">
-                <p className="font-bold">INSUFFICIENT_DATA — no recommendation generated</p>
-                <p className="mt-1 text-on-surface-variant">Fresh, valid real measurements required by the existing eight-input model are missing.</p>
-                {missingMeasurements.length > 0 && (
-                  <p className="mt-1 text-on-surface-variant">Missing: {missingMeasurements.join(', ')}</p>
-                )}
-              </div>
-            ) : latestAnalysis && hasTabularOutput ? (
-              <div id="ai-decision" className="space-y-3 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-on-surface uppercase tracking-wider">
-                    AI Agronomic Decision
+                <button
+                  type="button"
+                  onClick={handleRunAiAnalysis}
+                  disabled={runningAnalysis}
+                  className="ml-auto h-9 px-3.5 rounded-full bg-surface-container-low hover:bg-primary/10 border border-outline-variant/40 text-on-surface font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <span
+                    className={`material-symbols-outlined text-[16px] text-primary ${
+                      runningAnalysis ? 'animate-spin' : ''
+                    }`}
+                  >
+                    {runningAnalysis ? 'progress_activity' : 'refresh'}
                   </span>
-                  <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
-                    {Boolean(latestAnalysis.analysisId) && (
-                      <span className="font-mono bg-surface-container px-2 py-0.5 rounded text-[10px]">
-                        ID: {String(latestAnalysis.analysisId).substring(0, 16)}...
-                      </span>
-                    )}
-                    {Boolean(latestAnalysis.createdAt) && (
-                      <span>
-                        Evaluated: {new Date(String(latestAnalysis.createdAt)).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  <span>{runningAnalysis ? 'Refreshing...' : 'Refresh Field AI Status'}</span>
+                </button>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/25">
-                    <span className="text-[10px] font-bold uppercase text-on-surface-variant block">
-                      Predicted Water Need
-                    </span>
-                    <span className="text-lg font-bold text-primary">
-                      {String(
-                        latestAnalysis.predictedWaterNeed || latestAnalysis.waterNeed || 'Sufficient'
-                      )}
-                    </span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {fieldOverviewCards.map((item) => (
+                  <div
+                    key={item.label}
+                    className="min-w-0 min-h-[92px] p-3 rounded-[15px] bg-surface-container-low/70 border border-outline-variant/25 flex flex-col justify-between gap-1.5"
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-lg ${item.tone} flex items-center justify-center shrink-0`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-on-surface-variant truncate">
+                        {item.label}
+                      </span>
+                      <span className="block text-sm sm:text-[15px] font-bold text-on-surface break-words mt-0.5">
+                        {item.value}
+                      </span>
+                    </div>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/25">
-                    <span className="text-[10px] font-bold uppercase text-on-surface-variant block">
-                      Field Agronomic Status
-                    </span>
-                    <span className="text-lg font-bold text-on-surface">
-                      {String(
-                        latestAnalysis.predictedFieldStatus ||
-                          latestAnalysis.fieldStatus ||
-                          'Normal'
-                      )}
-                    </span>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/25">
-                    <span className="text-[10px] font-bold uppercase text-on-surface-variant block">
-                      AI Recommended Crop
-                    </span>
-                    <span className="text-lg font-bold text-secondary capitalize">
-                      {String(latestAnalysis.recommendedCrop || field.cropType || 'Optimal Match')}
-                    </span>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/25">
-                    <span className="text-[10px] font-bold uppercase text-on-surface-variant block">
-                      Disease Detection Engine
-                    </span>
-                    <span className="text-sm font-bold text-on-surface">
-                      {diseaseResult?.status
-                        ? String(diseaseResult.status)
-                        : diseaseAvailability?.available
-                          ? 'AVAILABLE'
-                          : String(latestAnalysis.diseaseDetectionStatus || 'MODEL_UNAVAILABLE')}
-                    </span>
-                  </div>
+                ))}
+              </div>
+
+              {field.notes && (
+                <div className="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 text-xs">
+                  <span className="font-bold text-on-surface">Agronomic Notes: </span>
+                  <span className="text-on-surface-variant">{field.notes}</span>
+                </div>
+              )}
+            </section>
+
+            {/* AI Decision Card (span-5) */}
+            <section
+              id="ai-decision"
+              className="lg:col-span-5 bg-surface-container-lowest rounded-[20px] border border-outline-variant/30 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3.5 min-w-0"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[13px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]">psychology</span>
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-on-surface leading-tight">
+                    AI Agronomic Decision
+                  </h2>
+                  <p className="text-[11px] text-on-surface-variant">Latest evaluation</p>
                 </div>
               </div>
-            ) : (
-              /* Pale-Yellow Alert Panel Matching Reference */
-              <div
-                id="ai-decision"
-                className="px-4 py-3 rounded-2xl bg-[#fef9e7] dark:bg-[#2a2410] border border-[#f4e3a1] dark:border-[#5c4d18] flex flex-col md:flex-row md:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-amber-400/25 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[18px]">error</span>
-                  </div>
+
+              {analysisError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-error/10 border border-error/30 text-xs text-error flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[16px]">error</span>
+                  <span>{analysisError}</span>
+                </div>
+              )}
+
+              {runningAnalysis ||
+              evaluationStatus === 'PENDING' ||
+              evaluationStatus === 'PROCESSING' ||
+              tabularStatus === 'PENDING' ||
+              tabularStatus === 'PROCESSING' ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-4 rounded-[15px] bg-secondary/10 border border-secondary/30 text-xs text-on-surface flex items-center gap-3"
+                >
+                  <span className="material-symbols-outlined text-[24px] text-secondary animate-spin shrink-0">
+                    sync
+                  </span>
                   <div>
-                    <p className="text-xs font-bold text-on-surface">AI Agronomic Decision</p>
-                    <p className="text-[11px] text-on-surface-variant">
-                      INSUFFICIENT_DATA — no eligible evaluation is available yet
+                    <p className="font-bold text-secondary">AI Agronomic Analysis in Progress</p>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">
+                      The backend is evaluating eligible real field measurements.
                     </p>
                   </div>
                 </div>
-                <p className="text-[11px] text-on-surface-variant md:text-right">
-                  {field.source === 'AUTOMATIC_IOT'
-                    ? 'Only FC-28 soil moisture is currently real sensor data; DHT11 remains disabled. Simulated values are excluded. Eight fresh, valid real measurements are required; none are fabricated.'
-                    : 'Evaluation runs automatically when fresh, valid real measurements satisfy the model inputs. Use Refresh Field AI Status to reload the latest result.'}
-                </p>
+              ) : latestAnalysis && (evaluationStatus === 'FAILED' || tabularStatus === 'FAILED') ? (
+                <div
+                  role="status"
+                  className="p-4 rounded-[15px] bg-error/10 border border-error/30 text-xs text-error flex items-start gap-2.5"
+                >
+                  <span className="material-symbols-outlined text-[22px] shrink-0">error</span>
+                  <div>
+                    <p className="font-bold">Evaluation Failed</p>
+                    <p className="text-[11px] mt-0.5 opacity-90">
+                      The real telemetry remains saved; a later eligible reading can retry evaluation.
+                    </p>
+                  </div>
+                </div>
+              ) : latestAnalysis && tabularStatus === 'MODEL_UNAVAILABLE' ? (
+                <div
+                  role="status"
+                  className="p-4 rounded-[15px] bg-[#fef9e7] dark:bg-[#2a2410] border border-[#f4e3a1] dark:border-[#5c4d18] text-xs text-on-surface flex items-start gap-2.5"
+                >
+                  <span className="material-symbols-outlined text-[22px] text-amber-700 dark:text-amber-300 shrink-0">
+                    warning
+                  </span>
+                  <div>
+                    <p className="font-bold">MODEL_UNAVAILABLE — no prediction generated</p>
+                    <p className="mt-0.5 text-[11px] text-on-surface-variant">
+                      Required real measurements are available, but the configured tabular model could not provide an evaluated result.
+                    </p>
+                  </div>
+                </div>
+              ) : latestAnalysis &&
+                (evaluationStatus === 'INSUFFICIENT_DATA' ||
+                  tabularStatus === 'INSUFFICIENT_DATA' ||
+                  tabularStatus === 'INSUFFICIENT_TELEMETRY' ||
+                  !hasTabularOutput) ? (
+                <div
+                  role="status"
+                  className="p-4 rounded-[15px] bg-[#fef9e7] dark:bg-[#2a2410] border border-[#f4e3a1] dark:border-[#5c4d18] text-xs text-on-surface flex items-start gap-2.5"
+                >
+                  <span className="material-symbols-outlined text-[22px] text-amber-700 dark:text-amber-300 shrink-0">
+                    warning
+                  </span>
+                  <div>
+                    <p className="font-bold">INSUFFICIENT_DATA — no recommendation generated</p>
+                    <p className="mt-0.5 text-[11px] text-on-surface-variant">
+                      Fresh, valid real measurements required by the existing eight-input model are missing.
+                    </p>
+                    {missingMeasurements.length > 0 && (
+                      <p className="mt-1 text-[11px] text-on-surface-variant">
+                        Missing: {missingMeasurements.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : latestAnalysis && hasTabularOutput ? (
+                <div className="p-4 rounded-[15px] bg-primary/10 border border-primary/25 flex items-center gap-3">
+                  <span className="material-symbols-outlined text-[26px] text-primary shrink-0">
+                    verified
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                      Overall status
+                    </span>
+                    <b className="block text-lg font-bold text-on-surface truncate">
+                      {heroStatusLabel}
+                    </b>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-[15px] bg-[#fef9e7] dark:bg-[#2a2410] border border-[#f4e3a1] dark:border-[#5c4d18] flex items-start gap-2.5">
+                  <span className="material-symbols-outlined text-[22px] text-amber-700 dark:text-amber-300 shrink-0">
+                    warning
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold text-on-surface">
+                      INSUFFICIENT_DATA — no eligible evaluation is available yet
+                    </p>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">
+                      {field.source === 'AUTOMATIC_IOT'
+                        ? 'Only FC-28 soil moisture is currently real sensor data; DHT11 remains disabled. Simulated values are excluded. Eight fresh, valid real measurements are required; none are fabricated.'
+                        : 'Evaluation runs automatically when fresh, valid real measurements satisfy the model inputs. Use Refresh Field AI Status to reload the latest result.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-[14px] bg-surface-container-low/70 border border-outline-variant/25 p-2.5 text-center min-w-0">
+                  <span className="material-symbols-outlined text-[18px] text-sky-600 dark:text-sky-300">
+                    water_drop
+                  </span>
+                  <b className="block text-xs sm:text-[13px] text-on-surface truncate mt-0.5">
+                    {heroWaterNeed}
+                  </b>
+                  <small className="text-[10px] text-on-surface-variant">Water</small>
+                </div>
+                <div className="rounded-[14px] bg-surface-container-low/70 border border-outline-variant/25 p-2.5 text-center min-w-0">
+                  <span className="material-symbols-outlined text-[18px] text-emerald-600 dark:text-emerald-300">
+                    eco
+                  </span>
+                  <b className="block text-xs sm:text-[13px] text-on-surface capitalize truncate mt-0.5">
+                    {heroRecommendedCrop}
+                  </b>
+                  <small className="text-[10px] text-on-surface-variant">Crop</small>
+                </div>
+                <div className="rounded-[14px] bg-surface-container-low/70 border border-outline-variant/25 p-2.5 text-center min-w-0">
+                  <span className="material-symbols-outlined text-[18px] text-primary">
+                    biotech
+                  </span>
+                  <b className="block text-[11px] sm:text-xs text-on-surface truncate mt-0.5">
+                    {heroDiseaseEngine}
+                  </b>
+                  <small className="text-[10px] text-on-surface-variant">Disease AI</small>
+                </div>
               </div>
-            )}
+
+              {latestAnalysis && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-on-surface-variant pt-1 border-t border-outline-variant/20">
+                  {Boolean(latestAnalysis.analysisId) && (
+                    <span className="font-mono bg-surface-container px-2 py-0.5 rounded">
+                      ID: {String(latestAnalysis.analysisId).substring(0, 16)}...
+                    </span>
+                  )}
+                  {Boolean(latestAnalysis.createdAt) && (
+                    <span>
+                      Evaluated: {new Date(String(latestAnalysis.createdAt)).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
 
-          {/* F. MAIN TWO-COLUMN ROW: Left Telemetry Form + Right Disease Intelligence */}
-          <div className="agro-hero-enter-delay-2 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* LEFT COLUMN: 2. Upload Agricultural Field Data */}
+          {/* F & G. BENTO ROW 2: Soil & Telemetry (7 cols) + Leaf Disease Detection Upload (5 cols) */}
+          <div className="agro-hero-enter-delay-2 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* LEFT COLUMN (span-7): 2. Upload Agricultural Field Data */}
             {field.source === 'AUTOMATIC_IOT' ? (
-              <div className="lg:col-span-6 rounded-3xl border border-primary/20 bg-primary/5 p-5 sm:p-6 text-sm text-on-surface">
-                <h2 className="font-bold">Automatic sensor collection is enabled</h2>
-                <p className="mt-2 text-xs text-on-surface-variant">Temperature, relative humidity, and soil moisture arrive from the field device. Manual agricultural field data upload is available on Regular Fields.</p>
-              </div>
-            ) : <div className="lg:col-span-6 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[18px]">cloud_upload</span>
+              <section id="soil" className="lg:col-span-7 rounded-[20px] border border-primary/20 bg-primary/5 p-5 sm:p-6 flex flex-col justify-center text-sm text-on-surface">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-[13px] bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]">sensors</span>
                   </div>
                   <div>
                     <h2 className="text-sm sm:text-base font-bold text-on-surface">
-                      2. Upload Agricultural Field Data
+                      Automatic sensor collection is enabled
                     </h2>
-                    <p className="text-[11px] text-on-surface-variant">
-                      Submit physical and soil telemetry collected from this field sector. Each
-                      value is validated against agronomic domain thresholds.
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      Temperature, relative humidity, and soil moisture arrive from the field device. Manual agricultural field data upload is available on Regular Fields.
                     </p>
                   </div>
                 </div>
-
-                {dataSuccessMsg && (
-                  <div
-                    role="status"
-                    className="p-3 rounded-xl bg-primary/10 border border-primary/30 text-xs font-semibold text-primary flex items-center gap-2"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                    <span>{dataSuccessMsg}</span>
+              </section>
+            ) : (
+              <section id="soil" className="lg:col-span-7 bg-surface-container-lowest rounded-[20px] border border-outline-variant/30 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-4 min-w-0">
+                <div className="space-y-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-[13px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">science</span>
+                    </div>
+                    <div>
+                      <h2 className="text-sm sm:text-base font-bold text-on-surface leading-tight">
+                        2. Upload Agricultural Field Data
+                      </h2>
+                      <p className="text-[11px] text-on-surface-variant">
+                        Review or enter physical and soil telemetry collected from this field sector.
+                      </p>
+                    </div>
                   </div>
-                )}
 
-                {dataErrorMsg && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-xl bg-error/10 border border-error/30 text-xs font-semibold text-error flex items-center gap-2"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">error</span>
-                    <span>{dataErrorMsg}</span>
-                  </div>
-                )}
+                  {dataSuccessMsg && (
+                    <div
+                      role="status"
+                      className="p-3 rounded-xl bg-primary/10 border border-primary/30 text-xs font-semibold text-primary flex items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                      <span>{dataSuccessMsg}</span>
+                    </div>
+                  )}
 
-                <form onSubmit={handleSubmitData} className="space-y-4">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {(
-                      [
-                        {
-                          id: 'field-n',
-                          key: 'n',
-                          label: 'Nitrogen (N)',
-                          unit: 'mg/kg',
-                          step: '0.01',
-                          placeholder: 'e.g. 90',
-                        },
-                        {
-                          id: 'field-p',
-                          key: 'p',
-                          label: 'Phosphorus (P)',
-                          unit: 'mg/kg',
-                          step: '0.01',
-                          placeholder: 'e.g. 42',
-                        },
-                        {
-                          id: 'field-k',
-                          key: 'k',
-                          label: 'Potassium (K)',
-                          unit: 'mg/kg',
-                          step: '0.01',
-                          placeholder: 'e.g. 43',
-                        },
-                        {
-                          id: 'field-temp',
-                          key: 'temperature',
-                          label: 'Temperature',
-                          unit: '°C',
-                          step: '0.1',
-                          placeholder: 'e.g. 24.5',
-                        },
-                        {
-                          id: 'field-hum',
-                          key: 'humidity',
-                          label: 'Relative Humidity',
-                          unit: '%',
-                          step: '0.1',
-                          placeholder: 'e.g. 78.0',
-                        },
-                        {
-                          id: 'field-ph',
-                          key: 'ph',
-                          label: 'Soil pH',
-                          unit: '0 - 14',
-                          step: '0.01',
-                          placeholder: 'e.g. 6.5',
-                        },
-                        {
-                          id: 'field-rain',
-                          key: 'rainfall',
-                          label: 'Rainfall',
-                          unit: 'mm',
-                          step: '0.1',
-                          placeholder: 'e.g. 150.0',
-                        },
-                        {
-                          id: 'field-moist',
-                          key: 'soilMoisture',
-                          label: 'Soil Moisture',
-                          unit: '%',
-                          step: '0.1',
-                          placeholder: 'e.g. 45.2',
-                        },
-                      ] as const
-                    ).map((inp) => (
-                      <div key={inp.id} className="space-y-1">
-                        <label
-                          htmlFor={inp.id}
-                          className="text-[11px] font-bold text-on-surface block truncate"
+                  {dataErrorMsg && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-error/10 border border-error/30 text-xs font-semibold text-error flex items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">error</span>
+                      <span>{dataErrorMsg}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSubmitData} className="space-y-3.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {(
+                        [
+                          { id: 'field-n', key: 'n', label: 'Nitrogen', unit: 'mg/kg', step: '0.01', placeholder: '90' },
+                          { id: 'field-p', key: 'p', label: 'Phosphorus', unit: 'mg/kg', step: '0.01', placeholder: '42' },
+                          { id: 'field-k', key: 'k', label: 'Potassium', unit: 'mg/kg', step: '0.01', placeholder: '43' },
+                          { id: 'field-temp', key: 'temperature', label: 'Temperature', unit: '°C', step: '0.1', placeholder: '24.5' },
+                          { id: 'field-hum', key: 'humidity', label: 'Humidity', unit: '%', step: '0.1', placeholder: '78.0' },
+                          { id: 'field-ph', key: 'ph', label: 'Soil pH', unit: '0–14', step: '0.01', placeholder: '6.5' },
+                          { id: 'field-rain', key: 'rainfall', label: 'Rainfall', unit: 'mm', step: '0.1', placeholder: '150.0' },
+                          { id: 'field-moist', key: 'soilMoisture', label: 'Moisture', unit: '%', step: '0.1', placeholder: '45.2' },
+                        ] as const
+                      ).map((inp) => (
+                        <div
+                          key={inp.id}
+                          className={`min-w-0 rounded-[14px] bg-surface-container-low/70 border p-2.5 transition-colors focus-within:border-primary/60 ${
+                            formErrors[inp.key] ? 'border-error' : 'border-outline-variant/30'
+                          }`}
                         >
-                          {inp.label}
-                        </label>
-                        <div className="relative flex items-center">
+                          <label
+                            htmlFor={inp.id}
+                            className="flex items-center justify-between gap-1 text-[10px] font-bold text-on-surface-variant"
+                          >
+                            <span className="truncate">{inp.label}</span>
+                            <span className="text-[9px] bg-surface-container-lowest border border-outline-variant/30 px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                              {inp.unit}
+                            </span>
+                          </label>
                           <input
                             id={inp.id}
                             type="number"
@@ -953,45 +1084,40 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                             onChange={(e) =>
                               setFormData({ ...formData, [inp.key]: e.target.value })
                             }
-                            className={`w-full h-9 pl-2.5 pr-11 rounded-xl bg-surface-container-low border text-xs text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 ${
-                              formErrors[inp.key] ? 'border-error' : 'border-outline-variant/40'
-                            }`}
+                            className="w-full min-w-0 bg-transparent border-0 outline-none text-lg sm:text-xl font-extrabold text-on-surface mt-1.5 placeholder:text-on-surface-variant/40"
                           />
-                          <span className="absolute right-2.5 text-[10px] font-semibold text-on-surface-variant pointer-events-none">
-                            {inp.unit}
-                          </span>
+                          {formErrors[inp.key] && (
+                            <p className="text-[10px] text-error font-medium mt-0.5">
+                              {formErrors[inp.key]}
+                            </p>
+                          )}
                         </div>
-                        {formErrors[inp.key] && (
-                          <p className="text-[10px] text-error font-medium">
-                            {formErrors[inp.key]}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={submittingData}
-                    className="w-full h-11 rounded-full bg-gradient-to-r from-[#155a36] to-[#1e7346] hover:from-[#1b6e42] hover:to-[#248552] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.99] transition-all disabled:opacity-50"
-                  >
-                    <span
-                      className={`material-symbols-outlined text-[16px] ${
-                        submittingData ? 'animate-spin' : ''
-                      }`}
+                    <button
+                      type="submit"
+                      disabled={submittingData}
+                      className="w-full h-11 rounded-full bg-gradient-to-r from-[#104526] to-[#229653] hover:from-[#155a36] hover:to-[#27a85d] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.99] transition-all disabled:opacity-50"
                     >
-                      {submittingData ? 'progress_activity' : 'send'}
-                    </span>
-                    <span>
-                      {submittingData ? 'Submitting Measurements...' : 'Submit Field Telemetry'}
-                    </span>
-                  </button>
-                </form>
-              </div>
-            </div>}
+                      <span
+                        className={`material-symbols-outlined text-[16px] ${
+                          submittingData ? 'animate-spin' : ''
+                        }`}
+                      >
+                        {submittingData ? 'progress_activity' : 'send'}
+                      </span>
+                      <span>
+                        {submittingData ? 'Submitting Measurements...' : 'Submit Field Telemetry'}
+                      </span>
+                    </button>
+                  </form>
+                </div>
+              </section>
+            )}
 
-            {/* RIGHT COLUMN: Disease Intelligence Summary Card (or Animated Processing) */}
-            <div className="lg:col-span-6 flex flex-col">
+            {/* RIGHT COLUMN (span-5): 3. Leaf Disease Detection Upload */}
+            <section id="leaf" className="lg:col-span-5 bg-surface-container-lowest rounded-[20px] border border-outline-variant/30 p-4 sm:p-5 shadow-sm flex flex-col gap-3 min-w-0">
               {analyzingDisease ? (
                 <LeafDiseaseProcessingCard
                   imagePreview={imagePreview}
@@ -999,118 +1125,213 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                   step={diseaseStep}
                 />
               ) : (
-                <DiseaseIntelligenceSummaryPanel
-                  analysis={diseaseResult}
-                  fieldCropType={field.cropType}
-                  imagePreview={imagePreview}
-                  onViewFullAnalysis={scrollToFullIntelligence}
-                  onRetry={imageFile ? handleUploadAndDetectDisease : undefined}
-                />
-              )}
-            </div>
-          </div>
-
-          {/* G & H. BOTTOM TWO-COLUMN ROW: Left Leaf Upload + Right Chronological History */}
-          <div className="agro-hero-enter-delay-3 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* LEAF DISEASE DETECTION UPLOAD */}
-            <div className="lg:col-span-12 bg-surface-container-lowest rounded-3xl border border-outline-variant/30 p-5 sm:p-6 shadow-sm space-y-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[19px] text-primary">
-                    image_search
-                  </span>
-                  <h2 className="text-sm sm:text-base font-bold text-on-surface">
+                <>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[13px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]">image_search</span>
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-on-surface leading-tight">
                     3. Leaf Disease Detection Upload
                   </h2>
+                  <p className="text-[11px] text-on-surface-variant">
+                    PNG or JPEG · max 8 MiB
+                  </p>
                 </div>
-                <p className="text-[11px] text-on-surface-variant mt-1">
-                  Upload clear leaf photographs (PNG or JPEG, maximum 8 MiB) collected from this
-                  field zone for inspection.
-                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
-                {/* Dropzone */}
-                <div className="sm:col-span-7 flex flex-col gap-2">
-                  <label
-                    htmlFor={fileInputId}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragActive(true);
-                    }}
-                    onDragLeave={() => setDragActive(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragActive(false);
-                      processSelectedFile(e.dataTransfer.files?.[0]);
-                    }}
-                    className={`flex-1 min-h-[150px] border-2 border-dashed rounded-2xl p-4 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
-                      dragActive
-                        ? 'border-primary bg-primary/5 scale-[1.01]'
-                        : 'border-outline-variant/50 hover:border-primary hover:bg-surface-container-low'
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-2">
-                      <span className="material-symbols-outlined text-[24px]">
-                        add_photo_alternate
-                      </span>
-                    </div>
-                    <span className="text-xs font-bold text-on-surface">
-                      Drag &amp; drop or click to select leaf image
-                    </span>
-                    <span className="text-[10px] text-on-surface-variant mt-1">
-                      PNG or JPEG format (max 8 MiB)
-                    </span>
-                    <input
-                      id={fileInputId}
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      onChange={handleImageSelect}
-                      className="hidden"
-                    />
-                  </label>
+              {/* Dropzone */}
+              <label
+                htmlFor={fileInputId}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  processSelectedFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`border-2 border-dashed rounded-[17px] p-4 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+                  dragActive
+                    ? 'border-primary bg-primary/5 scale-[1.01]'
+                    : 'border-[#9bc8a3] dark:border-emerald-700/60 bg-surface-container-low/60 hover:border-primary hover:bg-surface-container-low'
+                }`}
+              >
+                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-1.5">
+                  <span className="material-symbols-outlined text-[22px]">
+                    add_photo_alternate
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-on-surface">
+                  Drag &amp; drop or click to select leaf image
+                </span>
+                <span className="text-[10px] text-on-surface-variant mt-0.5">
+                  PNG or JPEG format (max 8 MiB)
+                </span>
+                <input
+                  id={fileInputId}
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={handleImageSelect}
+                  className="hidden"
+                />
+              </label>
+
+              {/* Select AI Detection Model — Automatic Default Visible + Manual Single-Model Collapsible */}
+              <div className="space-y-2 rounded-2xl bg-surface-container-low/70 p-3 border border-outline-variant/30">
+                <div className="text-[11px] font-bold text-on-surface">
+                  Select AI Detection Model
                 </div>
 
-                {/* Upload Button + Preview */}
-                <div className="sm:col-span-5 flex flex-col gap-2.5">
+                {/* Primary Default Option: Always Visible */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={modelChoice === 'AUTO_DUAL'}
+                  onClick={() => setModelChoice('AUTO_DUAL')}
+                  className={`w-full rounded-xl border p-2.5 text-left transition-colors cursor-pointer flex items-start gap-2.5 ${
+                    modelChoice === 'AUTO_DUAL'
+                      ? 'border-primary bg-primary/10 ring-1 ring-primary'
+                      : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 w-3.5 h-3.5 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                      modelChoice === 'AUTO_DUAL' ? 'border-primary' : 'border-outline'
+                    }`}
+                  >
+                    {modelChoice === 'AUTO_DUAL' && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-on-surface leading-snug">
+                      Automatic Dual-Model — Su 0.1 + AgroAI V2.6
+                    </span>
+                    <span className="block text-[10px] text-on-surface-variant mt-0.5">
+                      Runs both models in parallel and displays transparent comparison inside Disease Intelligence.
+                    </span>
+                  </span>
+                </button>
+
+                {/* Collapsible Manual Single-Model Prediction (Minimized by Default) */}
+                <div className="rounded-xl border border-outline-variant/35 bg-surface-container-lowest overflow-hidden">
                   <button
                     type="button"
-                    onClick={handleUploadAndDetectDisease}
-                    disabled={!imageFile || analyzingDisease}
-                    className="w-full h-10 rounded-full bg-[#155a36] hover:bg-[#1b6e42] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] transition-all disabled:opacity-50"
+                    aria-expanded={manualSectionOpen}
+                    onClick={() => setManualSectionOpen((prev) => !prev)}
+                    className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-semibold text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                   >
-                    <span
-                      className={`material-symbols-outlined text-[16px] ${
-                        analyzingDisease ? 'animate-spin' : ''
-                      }`}
-                    >
-                      {analyzingDisease ? 'progress_activity' : 'cloud_upload'}
-                    </span>
-                    <span>
-                      {diseaseStep === 'uploading'
-                        ? 'Uploading...'
-                        : diseaseStep === 'inferring'
-                          ? 'Analyzing...'
-                          : 'Upload & Analyze'}
+                    <span>Manual Single-Model Prediction</span>
+                    <span className="flex items-center gap-1.5 text-[10px] text-on-surface-variant">
+                      {modelChoice !== 'AUTO_DUAL' && (
+                        <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
+                          {modelChoice === 'SU_0_1_ONLY' ? 'Su 0.1 Only' : 'AgroAI V2.6 Only'}
+                        </span>
+                      )}
+                      <span className="material-symbols-outlined text-[18px]">
+                        {manualSectionOpen ? 'expand_less' : 'expand_more'}
+                      </span>
                     </span>
                   </button>
 
-                  {imagePreview ? (
-                    <div className="flex-1 min-h-[104px] rounded-2xl overflow-hidden border border-outline-variant/30 bg-surface-container-low flex items-center justify-center p-1">
-                      <img
-                        src={imagePreview}
-                        alt="Leaf Preview"
-                        className="max-h-28 max-w-full object-contain rounded-xl"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex-1 min-h-[104px] rounded-2xl border border-outline-variant/25 bg-surface-container-low flex flex-col items-center justify-center text-on-surface-variant text-[11px] p-2 text-center">
-                      <span className="material-symbols-outlined text-[24px] mb-0.5">preview</span>
-                      <span>No image selected</span>
+                  {manualSectionOpen && (
+                    <div
+                      role="radiogroup"
+                      aria-label="Manual Single-Model Prediction"
+                      className="p-2 pt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-outline-variant/25"
+                    >
+                      {(
+                        [
+                          {
+                            value: 'SU_0_1_ONLY' as ModelChoice,
+                            label: 'Su 0.1 Only',
+                            hint: 'Runs only Su 0.1 (94 classes, includes Potato).',
+                          },
+                          {
+                            value: 'V2_6_ONLY' as ModelChoice,
+                            label: 'AgroAI V2.6 Only',
+                            hint: 'Runs only AgroAI V2.6 (94 classes, 16 crops).',
+                          },
+                        ]
+                      ).map((opt) => {
+                        const active = modelChoice === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setModelChoice(opt.value)}
+                            className={`rounded-xl border p-2 text-left transition-colors cursor-pointer flex items-start gap-2 ${
+                              active
+                                ? 'border-primary bg-primary/10 ring-1 ring-primary'
+                                : 'border-outline-variant/40 bg-surface-container-low/40 hover:bg-surface-container'
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 w-3.5 h-3.5 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                                active ? 'border-primary' : 'border-outline'
+                              }`}
+                            >
+                              {active && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-xs font-bold text-on-surface leading-snug">
+                                {opt.label}
+                              </span>
+                              <span className="block text-[10px] text-on-surface-variant mt-0.5">
+                                {opt.hint}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
               </div>
+
+              {/* Upload & Analyze Action */}
+              <button
+                type="button"
+                onClick={handleUploadAndDetectDisease}
+                disabled={!imageFile || analyzingDisease}
+                className="w-full h-10 rounded-full bg-gradient-to-r from-[#104526] to-[#229653] hover:from-[#155a36] hover:to-[#27a85d] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                <span
+                  className={`material-symbols-outlined text-[16px] ${
+                    analyzingDisease ? 'animate-spin' : ''
+                  }`}
+                >
+                  {analyzingDisease ? 'progress_activity' : 'document_scanner'}
+                </span>
+                <span>
+                  {diseaseStep === 'uploading'
+                    ? 'Uploading...'
+                    : diseaseStep === 'inferring'
+                      ? 'Scanning leaf...'
+                      : 'Upload & Analyze'}
+                </span>
+              </button>
+
+              {/* Leaf Preview */}
+              {imagePreview ? (
+                <div className="relative min-h-[140px] max-h-[190px] rounded-2xl overflow-hidden border border-outline-variant/30 bg-[#0d1f14]/5 dark:bg-[#0d1f14]/60 flex items-center justify-center p-2">
+                  <img
+                    src={imagePreview}
+                    alt="Leaf Preview"
+                    className="max-h-[168px] max-w-full object-contain rounded-xl"
+                  />
+                </div>
+              ) : (
+                <div className="min-h-[82px] rounded-2xl border border-outline-variant/25 bg-surface-container-low/50 flex flex-col items-center justify-center text-on-surface-variant text-[11px] p-2 text-center">
+                  <span className="material-symbols-outlined text-[22px] mb-0.5">preview</span>
+                  <span>No image selected</span>
+                </div>
+              )}
 
               {imageFileError && (
                 <p role="alert" className="text-xs text-error font-semibold">
@@ -1130,13 +1351,23 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleClearImage}
-                      disabled={analyzingDisease}
-                      className="text-[11px] font-bold text-error hover:underline cursor-pointer disabled:opacity-50"
+                      className="text-[11px] font-bold text-error hover:underline cursor-pointer"
                     >
                       Remove
                     </button>
                   </div>
                 </div>
+              )}
+
+              {imageFile && diseaseResult && (
+                <button
+                  type="button"
+                  onClick={handleClearImage}
+                  className="w-full h-10 rounded-full bg-primary/10 hover:bg-primary/20 border border-primary/35 text-primary font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                  <span>Replace with a new image</span>
+                </button>
               )}
 
               {diseaseError && (
@@ -1152,21 +1383,23 @@ export const FarmerFieldDetailsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleUploadAndDetectDisease}
-                      disabled={analyzingDisease}
-                      className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-[11px] font-bold cursor-pointer shrink-0 disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       Retry
                     </button>
                   )}
                 </div>
               )}
-            </div>
+                </>
+              )}
+            </section>
           </div>
 
-          {/* INLINE DISEASE INTELLIGENCE SUMMARY AFTER LEAF SCAN */}
-          <div id="full-disease-intelligence" className="space-y-4 pt-2">
+          {/* INLINE DISEASE INTELLIGENCE SUMMARY + RESEARCH + COLLAPSED DUAL-MODEL COMPARISON */}
+          <div id="full-disease-intelligence" className="space-y-4">
             <DiseaseDetectionCard
               analysis={diseaseResult}
+              hybridResult={hybridResult}
               fieldCropType={field.cropType}
               onRetry={imageFile ? handleUploadAndDetectDisease : undefined}
               onTriggerResearch={handleTriggerResearch}
@@ -1174,6 +1407,115 @@ export const FarmerFieldDetailsPage: React.FC = () => {
               researchHistory={diseaseAnalyses}
             />
           </div>
+
+          {/* RECENT ACTIVITY CARD (real field events only — matches HTML #history) */}
+          <section
+            id="recent-activity"
+            className="bg-surface-container-lowest rounded-[20px] border border-outline-variant/30 p-4 sm:p-5 shadow-sm space-y-3"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="w-10 h-10 rounded-[13px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">history</span>
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-on-surface leading-tight">
+                  Recent activity
+                </h2>
+                <p className="text-[11px] text-on-surface-variant">
+                  Latest field events from persisted records
+                </p>
+              </div>
+              <Link
+                to={`/farmer/fields/${encodeURIComponent(field.fieldId)}/field-activity-log`}
+                className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-primary/10 border border-outline-variant/40 text-xs font-bold text-on-surface no-underline transition-colors"
+              >
+                <span>Full activity log</span>
+                <span className="material-symbols-outlined text-[14px]">north_east</span>
+              </Link>
+            </div>
+
+            {!latestAnalysis && diseaseAnalyses.length === 0 ? (
+              <p className="text-xs text-on-surface-variant py-2">
+                No recent evaluations or leaf analyses recorded yet for this field.
+              </p>
+            ) : (
+              <div className="divide-y divide-outline-variant/25">
+                {latestAnalysis && (
+                  <div className="flex items-start gap-3 py-2.5 text-xs">
+                    <span className="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">
+                      psychology
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <b className="block text-on-surface">AI evaluation</b>
+                      <small className="block text-on-surface-variant">
+                        {latestAnalysis.createdAt
+                          ? `${new Date(String(latestAnalysis.createdAt)).toLocaleString()} · `
+                          : ''}
+                        {heroStatusLabel}
+                        {heroWaterNeed !== '—' ? ` · ${heroWaterNeed} water` : ''}
+                      </small>
+                    </div>
+                  </div>
+                )}
+                {diseaseAnalyses.slice(0, 4).map((item, idx) => {
+                  const id = String(item.analysisId || item.id || idx);
+                  const dName = item.diseaseName || item.predictedClass || 'Leaf analysis';
+                  const dStatus = String(item.status || 'RECORDED');
+                  const dTime = item.completedAt || item.updatedAt || item.createdAt;
+                  const rawConf =
+                    typeof item.confidence === 'number'
+                      ? item.confidence <= 1
+                        ? item.confidence * 100
+                        : item.confidence
+                      : typeof item.confidenceScore === 'number'
+                        ? item.confidenceScore <= 1
+                          ? item.confidenceScore * 100
+                          : item.confidenceScore
+                        : null;
+                  return (
+                    <div key={id} className="flex items-start gap-3 py-2.5 text-xs">
+                      <span className="material-symbols-outlined text-[18px] text-emerald-600 dark:text-emerald-300 shrink-0 mt-0.5">
+                        eco
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <b className="block text-on-surface truncate">
+                          Leaf analysis · {String(dName).replace(/_/g, ' ')}
+                        </b>
+                        <small className="block text-on-surface-variant">
+                          {dTime ? `${new Date(String(dTime)).toLocaleString()} · ` : ''}
+                          {dStatus}
+                          {rawConf !== null ? ` · ${rawConf.toFixed(1)}%` : ''}
+                        </small>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* MOBILE QUICK DOCK (matches HTML .dock on small viewports) */}
+          <nav
+            aria-label="Quick field navigation"
+            className="md:hidden fixed left-2.5 right-2.5 bottom-2.5 z-30 flex items-center justify-around rounded-[18px] bg-[#103e24]/95 text-white px-2 py-1.5 shadow-xl backdrop-blur-md border border-white/15"
+          >
+            {[
+              { href: '#overview', icon: 'eco', label: 'Field' },
+              { href: '#soil', icon: 'science', label: 'Soil' },
+              { href: '#leaf', icon: 'image_search', label: 'Leaf' },
+              { href: '#full-disease-intelligence', icon: 'biotech', label: 'AI' },
+              { href: '#recent-activity', icon: 'history', label: 'Log' },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold text-white/90 hover:bg-white/15 no-underline"
+              >
+                <span className="material-symbols-outlined text-[17px]">{item.icon}</span>
+                <span>{item.label}</span>
+              </a>
+            ))}
+          </nav>
         </>
       )}
     </div>

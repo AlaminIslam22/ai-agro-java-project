@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { farmService } from '../services/farmService';
 import type {
@@ -30,15 +30,17 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const userUid = user?.uid ?? null;
+
   const setActiveFarmId = useCallback((farmId: string) => {
     setActiveFarmIdState(farmId);
-    if (user?.uid) {
-      localStorage.setItem(`agroai_active_farm_${user.uid}`, farmId);
+    if (userUid) {
+      localStorage.setItem(`agroai_active_farm_${userUid}`, farmId);
     }
-  }, [user?.uid]);
+  }, [userUid]);
 
   const refreshFarms = useCallback(async () => {
-    if (!isAuthenticated || !user) {
+    if (!isAuthenticated || !userUid) {
       setFarms([]);
       setActiveFarmIdState(null);
       return;
@@ -58,7 +60,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (exists && prev) {
             return prev;
           }
-          const savedKey = `agroai_active_farm_${user.uid}`;
+          const savedKey = `agroai_active_farm_${userUid}`;
           const savedId = localStorage.getItem(savedKey);
           const savedExists = loadedFarms.some((f) => f.farmId === savedId && f.status === 'ACTIVE');
           const chosenId = savedExists && savedId ? savedId : (loadedFarms.find((f) => f.status === 'ACTIVE') || loadedFarms[0]).farmId;
@@ -67,9 +69,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       } else {
         setActiveFarmIdState(null);
-        if (user?.uid) {
-          localStorage.removeItem(`agroai_active_farm_${user.uid}`);
-        }
+        localStorage.removeItem(`agroai_active_farm_${userUid}`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load farms';
@@ -78,11 +78,11 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, userUid]);
 
   useEffect(() => {
-    if (isAuthenticated && user?.uid) {
-      const savedKey = `agroai_active_farm_${user.uid}`;
+    if (isAuthenticated && userUid) {
+      const savedKey = `agroai_active_farm_${userUid}`;
       const savedId = localStorage.getItem(savedKey);
       setActiveFarmIdState(savedId);
       refreshFarms();
@@ -90,11 +90,14 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setFarms([]);
       setActiveFarmIdState(null);
     }
-  }, [isAuthenticated, user?.uid, refreshFarms]);
+  }, [isAuthenticated, userUid, refreshFarms]);
 
-  const activeFarm = farms.find((f) => f.farmId === activeFarmId) || null;
+  const activeFarm = useMemo(
+    () => farms.find((f) => f.farmId === activeFarmId) || null,
+    [farms, activeFarmId]
+  );
 
-  const handleCreateFarm = async (payload: CreateFarmPayload): Promise<Farm> => {
+  const handleCreateFarm = useCallback(async (payload: CreateFarmPayload): Promise<Farm> => {
     const resp = await farmService.createFarm(payload);
     if (!resp.data) {
       throw new Error(resp.message || 'Failed to create farm');
@@ -103,9 +106,9 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await Promise.allSettled([refreshFarms(), refreshProfile()]);
     setActiveFarmId(newFarm.farmId);
     return newFarm;
-  };
+  }, [refreshFarms, refreshProfile, setActiveFarmId]);
 
-  const handleUpdateFarm = async (farmId: string, payload: UpdateFarmPayload): Promise<Farm> => {
+  const handleUpdateFarm = useCallback(async (farmId: string, payload: UpdateFarmPayload): Promise<Farm> => {
     const resp = await farmService.updateFarm(farmId, payload);
     if (!resp.data) {
       throw new Error(resp.message || 'Failed to update farm');
@@ -113,9 +116,9 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = resp.data;
     setFarms((prev) => prev.map((f) => (f.farmId === farmId ? updated : f)));
     return updated;
-  };
+  }, []);
 
-  const handleUpdateVisibility = async (
+  const handleUpdateVisibility = useCallback(async (
     farmId: string,
     payload: UpdateFarmVisibilityPayload
   ): Promise<Farm> => {
@@ -126,28 +129,42 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = resp.data;
     setFarms((prev) => prev.map((f) => (f.farmId === farmId ? updated : f)));
     return updated;
-  };
+  }, []);
 
-  const handleArchiveFarm = async (farmId: string, expectedVersion?: number): Promise<void> => {
+  const handleArchiveFarm = useCallback(async (farmId: string, expectedVersion?: number): Promise<void> => {
     await farmService.archiveFarm(farmId, expectedVersion);
     await refreshFarms();
-  };
+  }, [refreshFarms]);
+
+  const value = useMemo<FarmContextType>(
+    () => ({
+      farms,
+      activeFarm,
+      loading,
+      error,
+      setActiveFarmId,
+      refreshFarms,
+      createFarm: handleCreateFarm,
+      updateFarm: handleUpdateFarm,
+      updateVisibility: handleUpdateVisibility,
+      archiveFarm: handleArchiveFarm,
+    }),
+    [
+      farms,
+      activeFarm,
+      loading,
+      error,
+      setActiveFarmId,
+      refreshFarms,
+      handleCreateFarm,
+      handleUpdateFarm,
+      handleUpdateVisibility,
+      handleArchiveFarm,
+    ]
+  );
 
   return (
-    <FarmContext.Provider
-      value={{
-        farms,
-        activeFarm,
-        loading,
-        error,
-        setActiveFarmId,
-        refreshFarms,
-        createFarm: handleCreateFarm,
-        updateFarm: handleUpdateFarm,
-        updateVisibility: handleUpdateVisibility,
-        archiveFarm: handleArchiveFarm,
-      }}
-    >
+    <FarmContext.Provider value={value}>
       {children}
     </FarmContext.Provider>
   );

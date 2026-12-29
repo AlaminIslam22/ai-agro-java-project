@@ -92,9 +92,12 @@ public class DiseaseResearchService {
         if (!farmId.equals(analysis.get("farmId")) || !canonicalFieldId.equals(analysis.get("fieldId"))) {
             throw new FieldNotFoundException(analysisId);
         }
-        if (!DiseaseAnalysisService.ANALYSIS_TYPE.equals(analysis.get("analysisType")) ||
-                !"COMPLETED".equals(analysis.get("status"))) {
-            throw new IllegalStateException("Disease research requires a COMPLETED disease analysis");
+        String analysisStatus = String.valueOf(analysis.getOrDefault("status", ""));
+        boolean isEligibleStatus = "COMPLETED".equals(analysisStatus)
+                || "SUCCESS".equals(analysisStatus)
+                || "PARTIAL".equals(analysisStatus);
+        if (!DiseaseAnalysisService.ANALYSIS_TYPE.equals(analysis.get("analysisType")) || !isEligibleStatus) {
+            throw new IllegalStateException("Disease research requires a COMPLETED, SUCCESS, or PARTIAL disease analysis");
         }
 
         String currentResearchStatus = String.valueOf(analysis.getOrDefault("researchStatus", ""));
@@ -107,12 +110,17 @@ public class DiseaseResearchService {
             throw new IllegalArgumentException("Maximum disease research retry limit (" + MAX_ATTEMPTS_PER_ANALYSIS + ") reached for this analysis");
         }
 
+        Object rawDisease = analysis.get("diseaseName") != null ? analysis.get("diseaseName") : analysis.get("predictedClass");
+        String diseaseName = rawDisease != null ? String.valueOf(rawDisease).trim() : "";
+        if (diseaseName.isEmpty() || "null".equalsIgnoreCase(diseaseName)) {
+            throw new IllegalStateException("Disease research requires a primary predicted disease (models disagreed or no prediction available)");
+        }
+
         Instant now = Instant.now();
         String researchId = "research_" + UUID.randomUUID();
-        String diseaseName = String.valueOf(analysis.getOrDefault("diseaseName", analysis.get("predictedClass")));
         String cropName = authorizedField != null && authorizedField.getCropType() != null
                 ? authorizedField.getCropType().name()
-                : null;
+                : (analysis.get("selected_crop") != null ? String.valueOf(analysis.get("selected_crop")) : null);
         Double confidence = analysis.get("confidence") instanceof Number n ? n.doubleValue() : null;
         Boolean isHealthy = analysis.get("isHealthy") instanceof Boolean b ? b : null;
 

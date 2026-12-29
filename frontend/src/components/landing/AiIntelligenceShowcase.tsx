@@ -126,6 +126,7 @@ export const AiIntelligenceShowcase: React.FC = () => {
                     src={diseaseLeafImg}
                     alt="Sample crop leaf image used for disease screening preview"
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   {/* Scanning Line */}

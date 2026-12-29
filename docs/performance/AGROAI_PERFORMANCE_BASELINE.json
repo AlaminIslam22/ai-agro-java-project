@@ -1,0 +1,51 @@
+{
+  "phase": "baseline",
+  "capturedAt": "2026-12-30T03:49:10+06:00",
+  "environment": {
+    "os": "Windows",
+    "gitBranch": "main",
+    "gitHead": "56caf28",
+    "nodeBundler": "vite v8.4.0",
+    "backendStack": "Spring Boot 3.3.6 / Java 21 (virtual threads + gzip enabled)",
+    "aiService": "FastAPI (startup model warmup in lifespan)",
+    "protectedServicesModified": false
+  },
+  "bundle": {
+    "modulesTransformed": 255,
+    "jsTotalKB": 1957.11,
+    "cssTotalKB": 7.38,
+    "imageTotalKB": 771.02,
+    "allAssetsTotalKB": 2771.97,
+    "largestChunksKB": {
+      "vendor-firebase": 497.7,
+      "aerial-crop-field.webp": 393.08,
+      "vendor-react": 316.52,
+      "hero-agriculture.webp": 142.08,
+      "paddy-harvest.webp": 128.92,
+      "index": 117.89,
+      "disease-leaf-scan.webp": 92.72,
+      "IoTDeviceConnectionPanel": 61.82,
+      "FieldDashboardOverviewPage": 59.29,
+      "vendor-utils": 56.03,
+      "DashboardPage": 47.11,
+      "FarmerFieldDetailsPage": 44.78
+    }
+  },
+  "rootContextIssues": {
+    "FarmContext": "refreshFarms depended on full user object reference causing redundant fetchMyFarms() calls when user object updated; provider value unmemoized",
+    "ThemeContext": "unmemoized provider value and callbacks",
+    "LanguageContext": "unmemoized provider value and callbacks",
+    "AuthContext": "unmemoized provider value and callbacks"
+  },
+  "runtimeMetrics": {
+    "lighthouse": { "status": "unavailable", "reason": "Browser QA subagent blocked by quota error (RESOURCE_EXHAUSTED / 429)" },
+    "lcp": { "status": "unavailable", "reason": "Requires live browser Lighthouse/PerformanceObserver run" },
+    "inp": { "status": "unavailable", "reason": "Requires live browser interaction trace" },
+    "cls": { "status": "unavailable", "reason": "Requires live browser layout shift trace" },
+    "fcp": { "status": "unavailable", "reason": "Requires live browser paint timing trace" },
+    "tbt": { "status": "unavailable", "reason": "Requires live browser long-task trace" }
+  },
+  "knownArchitecturalBottleneck": {
+    "tailwindPlayCdn": "frontend/index.html loads render-blocking runtime compiler https://cdn.tailwindcss.com instead of build-time compiled Tailwind CSS (requires installing tailwindcss + @tailwindcss/vite, pending owner approval)"
+  }
+}

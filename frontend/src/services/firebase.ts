@@ -1,7 +1,7 @@
 import { initializeApp, getApp, getApps, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, connectAuthEmulator, type Auth } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
-import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
+import type { Analytics } from 'firebase/analytics';
 
 /**
  * Firebase Web Client Configuration (target project: 'agroai-production-v2').
@@ -59,12 +59,16 @@ export const auth = authInstance;
 export const db = dbInstance;
 
 /**
- * Reusable analytics promise that initializes only in supported browser environments.
+ * Lazily loaded analytics promise that initializes only in supported browser environments.
+ * Dynamically imports firebase/analytics so it stays out of the initial JS bundle.
  * Returns null safely in SSR, Node, Vitest, or unsupported environments.
  */
-export const analyticsPromise: Promise<Analytics | null> = isSupported()
-  .then((supported) => (supported && app ? getAnalytics(app) : null))
-  .catch(() => null);
+export const analyticsPromise: Promise<Analytics | null> =
+  typeof window !== 'undefined' && app
+    ? import('firebase/analytics')
+        .then(async ({ isSupported, getAnalytics }) => ((await isSupported()) ? getAnalytics(app) : null))
+        .catch(() => null)
+    : Promise.resolve(null);
 
 export const getFirebaseAuth = (): Auth | null => auth;
 export const getFirestoreDb = (): Firestore | null => db;

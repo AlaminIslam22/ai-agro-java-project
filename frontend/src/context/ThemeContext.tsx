@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -12,6 +12,17 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const THEME_STORAGE_KEY = 'agroai_theme';
+
+function applyThemeToDocument(mode: ThemeMode) {
+  const root = document.documentElement;
+  if (mode === 'dark') {
+    root.classList.add('dark');
+    root.style.colorScheme = 'dark';
+  } else {
+    root.classList.remove('dark');
+    root.style.colorScheme = 'light';
+  }
+}
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
@@ -28,32 +39,27 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   });
 
-  const applyTheme = (mode: ThemeMode) => {
-    const root = document.documentElement;
-    if (mode === 'dark') {
-      root.classList.add('dark');
-      root.style.colorScheme = 'dark';
-    } else {
-      root.classList.remove('dark');
-      root.style.colorScheme = 'light';
-    }
-  };
-
-  const setTheme = (mode: ThemeMode) => {
+  const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch {}
-    applyTheme(mode);
-  };
+    applyThemeToDocument(mode);
+  }, []);
 
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-  };
+  const toggleTheme = useCallback(() => {
+    setThemeState((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {}
+      applyThemeToDocument(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    applyTheme(theme);
+    applyThemeToDocument(theme);
 
     // Listen for system theme changes if user hasn't chosen manually
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -65,10 +71,15 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
-  }, [theme]);
+  }, [theme, setTheme]);
+
+  const value = useMemo<ThemeContextType>(
+    () => ({ theme, setTheme, toggleTheme, isDark: theme === 'dark' }),
+    [theme, setTheme, toggleTheme]
+  );
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, isDark: theme === 'dark' }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

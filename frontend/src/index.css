@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
   --color-background: 247 246 242;
   --color-surface: 247 246 242;
@@ -195,6 +199,32 @@
   }
 }
 
+@keyframes agroScanBeam {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(0, 0%, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0.85;
+  }
+}
+
+@keyframes agroScanBracketPulse {
+  0%, 100% {
+    opacity: 0.7;
+    filter: drop-shadow(0 0 2px rgba(103, 182, 78, 0.35));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(197, 237, 141, 0.85));
+  }
+}
+
 @keyframes agroLeafPulse {
   0%, 100% {
     transform: scale(1);
@@ -248,6 +278,22 @@
   animation: agroScanSweep 3.8s ease-in-out infinite;
 }
 
+.agro-scan-beam {
+  animation: agroScanBeam 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.agro-scan-grid {
+  background-image:
+    linear-gradient(to right, rgba(197, 237, 141, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(197, 237, 141, 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.agro-scan-bracket {
+  animation: agroScanBracketPulse 1.8s ease-in-out infinite;
+}
+
 .agro-leaf-pulse {
   animation: agroLeafPulse 2.4s ease-in-out infinite;
 }
@@ -285,6 +331,8 @@ html {
   .agro-hero-enter-delay-3,
   .agro-float-gentle,
   .agro-scan-sweep,
+  .agro-scan-beam,
+  .agro-scan-bracket,
   .agro-leaf-pulse,
   .agro-ring-pulse,
   .agro-indeterminate-bar {

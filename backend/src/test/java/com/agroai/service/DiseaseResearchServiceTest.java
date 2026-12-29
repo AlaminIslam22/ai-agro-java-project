@@ -201,4 +201,70 @@ class DiseaseResearchServiceTest {
         assertTrue(json.contains("\"collectionGroup\": \"disease_research_reports\""));
         assertTrue(json.contains("\"fieldPath\": \"researchStatus\""));
     }
+
+    @Test
+    void acceptsHybridSuccessAndPartialAnalysesWithPrimaryDisease() {
+        FieldMonitoringRepository repository = mock(FieldMonitoringRepository.class);
+        MonitoringAuthorizationService authorization = mock(MonitoringAuthorizationService.class);
+        AiInferenceClient ai = mock(AiInferenceClient.class);
+
+        Field field = new Field();
+        field.setFieldId("farm-1--f1");
+        field.setFarmId("farm-1");
+        field.setCropType(CropType.RICE);
+        when(authorization.requireWriteAccess("farm-1", "f1", "farmer-1")).thenReturn(field);
+
+        Map<String, Object> hybridSuccess = new LinkedHashMap<>();
+        hybridSuccess.put("analysisId", "analysis_hybrid_ok");
+        hybridSuccess.put("analysisType", DiseaseAnalysisService.ANALYSIS_TYPE);
+        hybridSuccess.put("status", "SUCCESS");
+        hybridSuccess.put("farmId", "farm-1");
+        hybridSuccess.put("fieldId", "farm-1--f1");
+        hybridSuccess.put("diseaseName", "Brown spot");
+        hybridSuccess.put("predictedClass", "Rice__Brown_spot");
+        hybridSuccess.put("confidence", 89.2);
+        hybridSuccess.put("isHealthy", false);
+
+        when(repository.find("ai_analysis_results", "analysis_hybrid_ok")).thenReturn(Optional.of(hybridSuccess));
+        when(repository.page(eq(DiseaseResearchService.COLLECTION), eq("farm-1"), eq("farm-1--f1"), isNull(), anyInt(), eq(Map.of("analysisId", "analysis_hybrid_ok")), isNull(), isNull()))
+                .thenReturn(new CursorPage<>(List.of(), null, false));
+        when(ai.researchDisease(anyMap())).thenReturn(Map.of(
+                "researchStatus", "COMPLETED",
+                "sources", List.of(Map.of("title", "BRRI Rice Brown Spot", "url", "https://brri.gov.bd/brown-spot", "domain", "brri.gov.bd")),
+                "bengaliReport", Map.of("summaryBn", "ধানের বাদামী দাগ রোগের প্রমাণ-ভিত্তিক তথ্য।")
+        ));
+
+        DiseaseResearchService service = new DiseaseResearchService(repository, authorization, ai);
+        Map<String, Object> report = service.triggerSyncForTest("farm-1", "f1", "analysis_hybrid_ok", "farmer-1");
+        assertEquals("COMPLETED", report.get("researchStatus"));
+        assertEquals("Brown spot", report.get("diseaseName"));
+        assertEquals("RICE", report.get("cropName"));
+        assertEquals("SUCCESS", hybridSuccess.get("status"));
+    }
+
+    @Test
+    void rejectsHybridDisagreementWithoutPrimaryDiseaseName() {
+        FieldMonitoringRepository repository = mock(FieldMonitoringRepository.class);
+        MonitoringAuthorizationService authorization = mock(MonitoringAuthorizationService.class);
+        AiInferenceClient ai = mock(AiInferenceClient.class);
+
+        Field field = new Field();
+        field.setFieldId("farm-1--f1");
+        field.setFarmId("farm-1");
+        field.setCropType(CropType.RICE);
+        when(authorization.requireWriteAccess("farm-1", "f1", "farmer-1")).thenReturn(field);
+
+        Map<String, Object> disagreed = new LinkedHashMap<>();
+        disagreed.put("analysisId", "analysis_hybrid_disagree");
+        disagreed.put("analysisType", DiseaseAnalysisService.ANALYSIS_TYPE);
+        disagreed.put("status", "SUCCESS");
+        disagreed.put("farmId", "farm-1");
+        disagreed.put("fieldId", "farm-1--f1");
+        when(repository.find("ai_analysis_results", "analysis_hybrid_disagree")).thenReturn(Optional.of(disagreed));
+
+        DiseaseResearchService service = new DiseaseResearchService(repository, authorization, ai);
+        assertThrows(IllegalStateException.class,
+                () -> service.triggerSyncForTest("farm-1", "f1", "analysis_hybrid_disagree", "farmer-1"));
+        verifyNoInteractions(ai);
+    }
 }

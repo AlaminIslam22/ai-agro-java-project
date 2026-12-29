@@ -18,6 +18,7 @@ class Settings:
     ]
     MODEL_DIR: Path = Path(os.getenv("AGROAI_MODEL_DIR", str(Path(__file__).resolve().parents[3] / "ai model"))).resolve()
     DISEASE_MODEL_DIR: Path = Path(os.getenv("AGROAI_DISEASE_MODEL_DIR", str(Path(__file__).resolve().parents[1] / "models" / "disease"))).resolve()
+    V26_MODEL_DIR: Path = Path(os.getenv("AGROAI_V26_MODEL_DIR", str(Path(__file__).resolve().parents[2] / "models" / "disease_detection" / "v2_6_94class_20261221_v2"))).resolve()
     AI_SERVICE_KEY: str = os.getenv("AGROAI_AI_SERVICE_KEY", "")
     MAX_IMAGE_BYTES: int = int(os.getenv("AGROAI_MAX_IMAGE_BYTES", str(8 * 1024 * 1024)))
     MAX_IMAGE_PIXELS: int = int(os.getenv("AGROAI_MAX_IMAGE_PIXELS", "40000000"))
@@ -35,6 +36,7 @@ class Settings:
     RESEARCH_CACHE_TTL_SEC: int = int(os.getenv("AGROAI_RESEARCH_CACHE_TTL_SEC", "300"))
     TFLITE_NUM_THREADS: int = max(1, int(os.getenv("AGROAI_TFLITE_NUM_THREADS", "4")))
     DISEASE_MIN_CONFIDENCE: float = float(os.getenv("AGROAI_DISEASE_MIN_CONFIDENCE", "0.45"))
+    V26_MIN_CONFIDENCE: float = float(os.getenv("AGROAI_V26_MIN_CONFIDENCE", "0.70"))
 
 
 settings = Settings()

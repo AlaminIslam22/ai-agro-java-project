@@ -91,6 +91,54 @@ public class AiInferenceClient {
         }
     }
 
+    public Map<String, Object> listDiseaseModels() {
+        if (serviceKey == null || serviceKey.isBlank()) throw new IllegalStateException("AI service authentication is not configured");
+        HttpHeaders headers = baseHeaders();
+        try {
+            ResponseEntity<Map> response = availabilityTemplate.exchange(
+                    endpoint.replace("/inference/disease", "/inference/models"), HttpMethod.GET,
+                    new HttpEntity<>(headers), Map.class);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new IllegalStateException("AI models registry response is invalid");
+            }
+            @SuppressWarnings("unchecked") Map<String, Object> result = response.getBody();
+            return result;
+        } catch (RestClientException e) {
+            throw new IllegalStateException("AI models registry request failed or timed out", e);
+        }
+    }
+
+    public Map<String, Object> inferDiseaseHybrid(byte[] imageBytes, String contentType,
+            String mode, String modelId, String selectedCrop) {
+        if (serviceKey == null || serviceKey.isBlank()) throw new IllegalStateException("AI service authentication is not configured");
+        HttpHeaders headers = baseHeaders();
+        headers.setContentType(MediaType.parseMediaType(contentType));
+        StringBuilder url = new StringBuilder(endpoint).append("/hybrid");
+        String sep = "?";
+        if (mode != null && !mode.isBlank()) {
+            url.append(sep).append("mode=").append(java.net.URLEncoder.encode(mode.trim(), java.nio.charset.StandardCharsets.UTF_8));
+            sep = "&";
+        }
+        if (modelId != null && !modelId.isBlank()) {
+            url.append(sep).append("model_id=").append(java.net.URLEncoder.encode(modelId.trim(), java.nio.charset.StandardCharsets.UTF_8));
+            sep = "&";
+        }
+        if (selectedCrop != null && !selectedCrop.isBlank()) {
+            url.append(sep).append("selected_crop=").append(java.net.URLEncoder.encode(selectedCrop.trim(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        try {
+            ResponseEntity<Map> response = restTemplate.postForEntity(url.toString(),
+                    new HttpEntity<>(imageBytes, headers), Map.class);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new IllegalStateException("AI service returned an invalid response for hybrid inference");
+            }
+            @SuppressWarnings("unchecked") Map<String, Object> result = response.getBody();
+            return result;
+        } catch (RestClientException e) {
+            throw new IllegalStateException("AI hybrid inference request failed or timed out", e);
+        }
+    }
+
     public Map<String, Object> inferTabular(Map<String, Object> features) {
         if (serviceKey == null || serviceKey.isBlank()) throw new IllegalStateException("AI service authentication is not configured");
         HttpHeaders headers = baseHeaders();

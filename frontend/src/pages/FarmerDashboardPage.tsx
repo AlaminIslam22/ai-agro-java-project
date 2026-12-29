@@ -41,11 +41,13 @@ export const FarmerDashboardPage: React.FC = () => {
       setActiveAssignments(activeList);
       setHistoryAssignments(histRes.data?.items || []);
       setPayments(payRes.data || []);
+      // Unblock dashboard render immediately; load per-field AI insights asynchronously in the background
+      setLoading(false);
 
-      // Fetch latest AI decisions for currently assigned fields
+      // Fetch latest AI decisions for currently assigned fields without blocking page transition
       if (activeList.length > 0) {
         const analysesMap: Record<string, MonitoringRecord> = {};
-        await Promise.allSettled(
+        Promise.allSettled(
           activeList.map(async (a) => {
             try {
               const [analRes, disRes, availRes] = await Promise.allSettled([
@@ -70,8 +72,11 @@ export const FarmerDashboardPage: React.FC = () => {
               // Ignore individual field load errors
             }
           })
-        );
-        setFieldAnalyses(analysesMap);
+        ).then(() => {
+          if (Object.keys(analysesMap).length > 0) {
+            setFieldAnalyses((prev) => ({ ...prev, ...analysesMap }));
+          }
+        });
       }
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, 'Failed to load farmer workspace data'));

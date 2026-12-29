@@ -1,0 +1,43 @@
+{
+  "phase": "after",
+  "capturedAt": "2026-12-30T03:51:00+06:00",
+  "environment": {
+    "os": "Windows",
+    "gitBranch": "main",
+    "gitHead": "56caf28",
+    "nodeBundler": "vite v8.4.0",
+    "buildTimeMs": 1240,
+    "protectedServicesModified": false
+  },
+  "bundle": {
+    "modulesTransformed": 255,
+    "jsTotalKB": 1957.79,
+    "cssTotalKB": 7.38,
+    "imageTotalKB": 771.02,
+    "allAssetsTotalKB": 2772.64,
+    "indexChunkKB": 121.41,
+    "indexChunkGzipKB": 29.07,
+    "deltaVsBaseline": {
+      "jsKB": 0.68,
+      "note": "Small +0.68 KB raw increase from explicit useMemo/useCallback wrappers across 4 root context providers; zero new dependencies added"
+    }
+  },
+  "optimizationsApplied": [
+    "FarmContext.tsx: narrowed refreshFarms and setActiveFarmId dependencies from full user object to user?.uid to eliminate redundant fetchMyFarms() calls on profile object updates; memoized activeFarm, callbacks, and provider value",
+    "ThemeContext.tsx: memoized setTheme, toggleTheme, and provider value; extracted applyThemeToDocument",
+    "LanguageContext.tsx: memoized setLanguage, toggleLanguage, t, formatNumber, and provider value",
+    "AuthContext.tsx: memoized refreshProfile, sendVerificationEmail, logout, mockLogin, and provider value"
+  ],
+  "tests": {
+    "frontendUnit": { "status": "PASS", "testFiles": 40, "tests": 227, "durationSec": 18.5 },
+    "frontendBuild": { "status": "PASS", "command": "tsc -b && vite build", "modules": 255, "durationSec": 1.24 }
+  },
+  "runtimeMetrics": {
+    "lighthouse": { "status": "unavailable", "reason": "Browser QA subagent blocked by quota error (RESOURCE_EXHAUSTED / 429)" },
+    "lcp": { "status": "unavailable", "reason": "Requires live browser Lighthouse/PerformanceObserver run" },
+    "inp": { "status": "unavailable", "reason": "Requires live browser interaction trace" },
+    "cls": { "status": "unavailable", "reason": "Requires live browser layout shift trace" },
+    "fcp": { "status": "unavailable", "reason": "Requires live browser paint timing trace" },
+    "tbt": { "status": "unavailable", "reason": "Requires live browser long-task trace" }
+  }
+}

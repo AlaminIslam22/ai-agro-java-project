@@ -34,7 +34,7 @@ const AnalysisThumbnail: React.FC<ThumbnailProps> = ({ farmId, fieldId, analysis
   const { url, loading } = useAuthenticatedImage(endpoint, 0);
   if (loading) return <span className="material-symbols-outlined text-[18px] text-on-surface-variant animate-spin">progress_activity</span>;
   if (!url) return <span className="material-symbols-outlined text-[18px] text-on-surface-variant">image_not_supported</span>;
-  return <img src={url} alt="crop" className="w-10 h-10 rounded object-cover border border-outline-variant/30" />;
+  return <img src={url} alt="crop" loading="lazy" decoding="async" className="w-10 h-10 rounded object-cover border border-outline-variant/30" />;
 };
 
 export const AnalysisHistoryPage: React.FC = () => {

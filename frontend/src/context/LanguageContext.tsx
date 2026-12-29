@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   translations,
   type SupportedLanguage,
@@ -32,23 +32,30 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   });
 
-  const setLanguage = (lang: SupportedLanguage) => {
+  const setLanguage = useCallback((lang: SupportedLanguage) => {
     setLanguageState(lang);
     try {
       localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
     } catch {}
     document.documentElement.lang = lang;
-  };
+  }, []);
 
-  const toggleLanguage = () => {
-    setLanguage(language === 'en' ? 'bn' : 'en');
-  };
+  const toggleLanguage = useCallback(() => {
+    setLanguageState((prev) => {
+      const next: SupportedLanguage = prev === 'en' ? 'bn' : 'en';
+      try {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
+      } catch {}
+      document.documentElement.lang = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
 
-  const t = (key: string, params?: Record<string, string | number>): string => {
+  const t = useCallback((key: string, params?: Record<string, string | number>): string => {
     const langDict = translations[language];
     const enDict = translations.en;
 
@@ -76,24 +83,27 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     return interpolate(template, params ?? {});
-  };
+  }, [language]);
 
-  const formatNumber = (val: number | string): string => {
+  const formatNumber = useCallback((val: number | string): string => {
     const res = toBnNumber(val, language);
     return typeof res === 'string' ? res : String(res);
-  };
+  }, [language]);
+
+  const value = useMemo<LanguageContextType>(
+    () => ({
+      language,
+      setLanguage,
+      toggleLanguage,
+      t,
+      formatNumber,
+      isBangla: language === 'bn',
+    }),
+    [language, setLanguage, toggleLanguage, t, formatNumber]
+  );
 
   return (
-    <LanguageContext.Provider
-      value={{
-        language,
-        setLanguage,
-        toggleLanguage,
-        t,
-        formatNumber,
-        isBangla: language === 'bn',
-      }}
-    >
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { prefetchRoute } from '../../utils/routePrefetch';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -37,16 +38,16 @@ export const PublicLayout: React.FC = () => {
 
           {/* Navigation Links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-on-surface-variant">
-            <Link to="/" className="hover:text-primary transition-colors py-1">
+            <Link to="/" onMouseEnter={() => prefetchRoute('/')} onFocus={() => prefetchRoute('/')} className="hover:text-primary transition-colors py-1">
               {t('nav.overview')}
             </Link>
-            <Link to="/explore" className="hover:text-primary transition-colors py-1">
+            <Link to="/explore" onMouseEnter={() => prefetchRoute('/explore')} onFocus={() => prefetchRoute('/explore')} className="hover:text-primary transition-colors py-1">
               {t('nav.explore')}
             </Link>
-            <Link to="/jobs" className="hover:text-primary transition-colors py-1">
+            <Link to="/jobs" onMouseEnter={() => prefetchRoute('/jobs')} onFocus={() => prefetchRoute('/jobs')} className="hover:text-primary transition-colors py-1">
               {t('nav.jobsMarket')}
             </Link>
-            <Link to="/about" className="hover:text-primary transition-colors py-1">
+            <Link to="/about" onMouseEnter={() => prefetchRoute('/about')} onFocus={() => prefetchRoute('/about')} className="hover:text-primary transition-colors py-1">
               {t('nav.about')}
             </Link>
           </nav>
@@ -80,12 +81,16 @@ export const PublicLayout: React.FC = () => {
               <div className="hidden sm:flex items-center gap-2">
                 <Link
                   to="/login"
+                  onMouseEnter={() => prefetchRoute('/login')}
+                  onFocus={() => prefetchRoute('/login')}
                   className="h-9 px-3.5 rounded-lg border border-primary/40 hover:bg-primary/10 text-primary font-semibold text-xs transition-colors flex items-center justify-center no-underline"
                 >
                   {t('auth.signIn')}
                 </Link>
                 <Link
                   to="/register"
+                  onMouseEnter={() => prefetchRoute('/register')}
+                  onFocus={() => prefetchRoute('/register')}
                   className="h-9 px-3.5 rounded-lg bg-primary hover:bg-secondary text-on-primary font-semibold text-xs transition-colors shadow-sm flex items-center justify-center no-underline"
                 >
                   {t('auth.signUp')}
@@ -98,7 +103,19 @@ export const PublicLayout: React.FC = () => {
 
       {/* Main Page Slot */}
       <main className="flex-1 w-full">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div
+              className="min-h-[50vh] flex items-center justify-center"
+              role="status"
+              aria-label="Loading page content"
+            >
+              <span className="w-6 h-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
 
       {/* Footer (omitted on /login to match full-viewport reference canvas) */}
